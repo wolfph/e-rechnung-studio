@@ -1,0 +1,237 @@
+import type { Invoice } from '../model';
+import { computeTotals, lineNetAmount, type Totals } from '../model';
+import { XmlWriter, fmt2 } from '../xml-writer';
+import { XRECHNUNG_30_CUSTOMIZATION } from './ubl';
+import { EN16931_PROFILE } from './ubl';
+
+/** CII-Datumsformat 102: YYYYMMDD */
+function ciiDate(iso: string): string {
+  return iso.replace(/-/g, '');
+}
+
+const NS = {
+  rsm: 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100',
+  qdt: 'urn:un:unece:uncefact:data:standard:QualifiedDataType:100',
+  ram: 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100',
+  udt: 'urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100',
+};
+
+/**
+ * Erzeugt ZUGFeRD-kompatibles CII (CrossIndustryInvoice, EN 16931).
+ * ZUGFeRD 2.x nutzt dieselbe CII-Struktur; die Einbettung in ein
+ * PDF/A-3 ist bewusst noch nicht Teil dieser Version.
+ */
+export function generateCii(invoice: Invoice): string {
+  const totals = computeTotals(invoice);
+  const cur = invoice.currency;
+  const w = new XmlWriter();
+
+  w.declaration();
+  w.raw(
+    `<rsm:CrossIndustryInvoice xmlns:rsm="${NS.rsm}" xmlns:qdt="${NS.qdt}"` +
+      ` xmlns:ram="${NS.ram}" xmlns:udt="${NS.udt}">`
+  );
+
+  // BG-2 Kontext
+  w.open('rsm:ExchangedDocumentContext');
+  w.open('ram:BusinessProcessSpecifiedDocumentContextParameter');
+  w.el('ram:ID', EN16931_PROFILE);
+  w.close('ram:BusinessProcessSpecifiedDocumentContextParameter');
+  w.open('ram:GuidelineSpecifiedDocumentContextParameter');
+  w.el('ram:ID', XRECHNUNG_30_CUSTOMIZATION);
+  w.close('ram:GuidelineSpecifiedDocumentContextParameter');
+  w.close('rsm:ExchangedDocumentContext');
+
+  // Dokumentkopf
+  w.open('rsm:ExchangedDocument');
+  w.el('ram:ID', invoice.number);
+  w.el('ram:TypeCode', invoice.typeCode);
+  w.open('ram:IssueDateTime');
+  w.el('udt:DateTimeString', ciiDate(invoice.issueDate), { format: '102' });
+  w.close('ram:IssueDateTime');
+  if (invoice.note) {
+    w.open('ram:IncludedNote');
+    w.el('ram:Content', invoice.note);
+    w.close('ram:IncludedNote');
+  }
+  w.close('rsm:ExchangedDocument');
+
+  w.open('rsm:SupplyChainTradeTransaction');
+
+  // BG-25 Positionen
+  invoice.lines.forEach((line, i) => {
+    w.open('ram:IncludedSupplyChainTradeLineItem');
+
+    w.open('ram:AssociatedDocumentLineDocument');
+    w.el('ram:LineID', line.lineId || String(i + 1));
+    if (line.description) {
+      w.open('ram:IncludedNote');
+      w.el('ram:Content', line.description);
+      w.close('ram:IncludedNote');
+    }
+    w.close('ram:AssociatedDocumentLineDocument');
+
+    w.open('ram:SpecifiedTradeProduct');
+    w.el('ram:Name', line.name);
+    w.close('ram:SpecifiedTradeProduct');
+
+    w.open('ram:SpecifiedLineTradeAgreement');
+    w.open('ram:NetPriceProductTradePrice');
+    w.el('ram:ChargeAmount', fmt2(line.unitPrice));
+    w.close('ram:NetPriceProductTradePrice');
+    w.close('ram:SpecifiedLineTradeAgreement');
+
+    w.open('ram:SpecifiedLineTradeDelivery');
+    w.el('ram:BilledQuantity', fmt2(line.quantity), { unitCode: line.unitCode });
+    w.close('ram:SpecifiedLineTradeDelivery');
+
+    w.open('ram:SpecifiedLineTradeSettlement');
+    w.open('ram:ApplicableTradeTax');
+    w.el('ram:TypeCode', 'VAT');
+    w.el('ram:CategoryCode', line.vatCategory);
+    w.el('ram:RateApplicablePercent', String(line.vatRate));
+    w.close('ram:ApplicableTradeTax');
+    // BG-20/BG-21: Nachlass/Zuschlag erbt den USt-Satz der Position;
+    // laut XSD nach ApplicableTradeTax, vor der Zeilensumme
+    if (line.allowance?.amount) {
+      w.open('ram:SpecifiedTradeAllowanceCharge');
+      w.open('ram:ChargeIndicator');
+      w.el('udt:Indicator', 'false');
+      w.close('ram:ChargeIndicator');
+      w.el('ram:ActualAmount', fmt2(line.allowance.amount), { currencyID: invoice.currency });
+      if (line.allowance.reason) w.el('ram:Reason', line.allowance.reason);
+      w.close('ram:SpecifiedTradeAllowanceCharge');
+    }
+    if (line.charge?.amount) {
+      w.open('ram:SpecifiedTradeAllowanceCharge');
+      w.open('ram:ChargeIndicator');
+      w.el('udt:Indicator', 'true');
+      w.close('ram:ChargeIndicator');
+      w.el('ram:ActualAmount', fmt2(line.charge.amount), { currencyID: invoice.currency });
+      if (line.charge.reason) w.el('ram:Reason', line.charge.reason);
+      w.close('ram:SpecifiedTradeAllowanceCharge');
+    }
+    w.open('ram:SpecifiedTradeSettlementLineMonetarySummation');
+    w.el('ram:LineTotalAmount', fmt2(lineNetAmount(line)));
+    w.close('ram:SpecifiedTradeSettlementLineMonetarySummation');
+    w.close('ram:SpecifiedLineTradeSettlement');
+
+    w.close('ram:IncludedSupplyChainTradeLineItem');
+  });
+
+  // BG-7 / BG-2 Kopfabschiedsvereinbarung
+  w.open('ram:ApplicableHeaderTradeAgreement');
+  w.el('ram:BuyerReference', invoice.buyerReference);
+  const tradeParty = (p: Invoice['seller']) => {
+    w.el('ram:Name', p.name);
+    if (p.telephone || p.email) {
+      w.open('ram:DefinedTradeContact');
+      w.el('ram:PersonName', p.name);
+      if (p.telephone) {
+        w.open('ram:TelephoneUniversalCommunication');
+        w.el('ram:CompleteNumber', p.telephone);
+        w.close('ram:TelephoneUniversalCommunication');
+      }
+      if (p.email) {
+        w.open('ram:EmailURIUniversalCommunication');
+        w.el('ram:URIID', p.email);
+        w.close('ram:EmailURIUniversalCommunication');
+      }
+      w.close('ram:DefinedTradeContact');
+    }
+    w.open('ram:PostalTradeAddress');
+    w.el('ram:PostcodeCode', p.zip);
+    w.el('ram:LineOne', p.street);
+    w.el('ram:CityName', p.city);
+    w.el('ram:CountryID', p.countryCode);
+    w.close('ram:PostalTradeAddress');
+    if (p.electronicAddress) {
+      w.open('ram:URIUniversalCommunication');
+      w.el('ram:URIID', p.electronicAddress, { schemeID: 'EM' });
+      w.close('ram:URIUniversalCommunication');
+    }
+    if (p.vatId) {
+      w.open('ram:SpecifiedTaxRegistration');
+      w.el('ram:ID', p.vatId, { schemeID: 'VA' });
+      w.close('ram:SpecifiedTaxRegistration');
+    }
+  };
+  w.open('ram:SellerTradeParty');
+  tradeParty(invoice.seller);
+  w.close('ram:SellerTradeParty');
+  w.open('ram:BuyerTradeParty');
+  tradeParty(invoice.buyer);
+  w.close('ram:BuyerTradeParty');
+  if (invoice.orderReference) {
+    // BT-13 Bestellreferenz
+    w.open('ram:BuyerOrderReferencedDocument');
+    w.el('ram:IssuerAssignedID', invoice.orderReference);
+    w.close('ram:BuyerOrderReferencedDocument');
+  }
+  w.close('ram:ApplicableHeaderTradeAgreement');
+
+  // BG-13 Lieferung (Mindestangabe)
+  w.open('ram:ApplicableHeaderTradeDelivery');
+  if (invoice.deliveryDate) {
+    w.open('ram:ActualDeliverySupplyChainEvent');
+    w.open('ram:OccurrenceDateTime');
+    w.el('udt:DateTimeString', ciiDate(invoice.deliveryDate), { format: '102' });
+    w.close('ram:OccurrenceDateTime');
+    w.close('ram:ActualDeliverySupplyChainEvent');
+  }
+  w.close('ram:ApplicableHeaderTradeDelivery');
+
+  // BG-19 Abrechnung
+  w.open('ram:ApplicableHeaderTradeSettlement');
+  w.el('ram:InvoiceCurrencyCode', cur);
+  if (invoice.iban) {
+    w.open('ram:SpecifiedTradeSettlementPaymentMeans');
+    w.el('ram:TypeCode', '30');
+    w.open('ram:PayeePartyCreditorFinancialAccount');
+    w.el('ram:IBANID', invoice.iban);
+    w.el('ram:AccountName', invoice.seller.name);
+    w.close('ram:PayeePartyCreditorFinancialAccount');
+    w.close('ram:SpecifiedTradeSettlementPaymentMeans');
+  }
+  ciiTaxTotals(w, totals);
+  if (invoice.paymentTerms) {
+    w.open('ram:SpecifiedTradePaymentTerms');
+    w.el('ram:Description', invoice.paymentTerms);
+    if (invoice.dueDate) {
+      w.open('ram:DueDateDateTime');
+      w.el('udt:DateTimeString', ciiDate(invoice.dueDate), { format: '102' });
+      w.close('ram:DueDateDateTime');
+    }
+    w.close('ram:SpecifiedTradePaymentTerms');
+  }
+  ciiMonetarySummation(w, invoice, totals);
+  w.close('ram:ApplicableHeaderTradeSettlement');
+
+  w.close('rsm:SupplyChainTradeTransaction');
+  w.raw('</rsm:CrossIndustryInvoice>');
+  return w.toString();
+}
+
+function ciiTaxTotals(w: XmlWriter, totals: Totals) {
+  for (const g of totals.taxBreakdown) {
+    w.open('ram:ApplicableTradeTax');
+    w.el('ram:CalculatedAmount', fmt2(g.taxAmount));
+    w.el('ram:TypeCode', 'VAT');
+    w.el('ram:BasisAmount', fmt2(g.taxableAmount));
+    w.el('ram:CategoryCode', g.category);
+    w.el('ram:RateApplicablePercent', String(g.rate));
+    w.close('ram:ApplicableTradeTax');
+  }
+}
+
+function ciiMonetarySummation(w: XmlWriter, invoice: Invoice, totals: Totals) {
+  w.open('ram:SpecifiedTradeSettlementHeaderMonetarySummation');
+  w.el('ram:LineTotalAmount', fmt2(totals.lineExtensionAmount));
+  w.el('ram:ChargeTotalAmount', fmt2(0));
+  w.el('ram:AllowanceTotalAmount', fmt2(0));
+  w.el('ram:TaxBasisTotalAmount', fmt2(totals.taxBasisTotal));
+  w.el('ram:TaxTotalAmount', fmt2(totals.taxTotal), { currencyID: invoice.currency });
+  w.el('ram:GrandTotalAmount', fmt2(totals.grandTotal));
+  w.el('ram:DuePayableAmount', fmt2(totals.payableAmount));
+  w.close('ram:SpecifiedTradeSettlementHeaderMonetarySummation');
+}

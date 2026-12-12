@@ -1,0 +1,178 @@
+import type { Invoice } from '../model';
+import { computeTotals, lineNetAmount } from '../model';
+import { XmlWriter, fmt2 } from '../xml-writer';
+
+export const XRECHNUNG_30_CUSTOMIZATION =
+  'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0';
+export const EN16931_PROFILE = 'urn:fdc:peppol.eu:2017:poacc:billing:01:1.0';
+
+/** Erzeugt eine XRechnung 3.0 als UBL 2.1 Invoice (Rechnung) bzw. CreditNote (Gutschrift). */
+export function generateUbl(invoice: Invoice): string {
+  const totals = computeTotals(invoice);
+  const isCreditNote = invoice.typeCode === '381';
+  const docName = isCreditNote ? 'CreditNote' : 'Invoice';
+  const lineTagName = isCreditNote ? 'cac:CreditNoteLine' : 'cac:InvoiceLine';
+  const qtyTagName = isCreditNote ? 'cbc:CreditedQuantity' : 'cbc:InvoicedQuantity';
+  const typeCodeTag = isCreditNote ? 'cbc:CreditNoteTypeCode' : 'cbc:InvoiceTypeCode';
+
+  const cur = invoice.currency;
+  const w = new XmlWriter();
+
+  w.declaration();
+  w.raw(
+    `<${docName} xmlns="urn:oasis:names:specification:ubl:schema:xsd:${docName}-2"` +
+      ` xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"` +
+      ` xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">`
+  );
+
+  // BG-2 Prozesssteuerung
+  w.el('cbc:CustomizationID', XRECHNUNG_30_CUSTOMIZATION);
+  w.el('cbc:ProfileID', EN16931_PROFILE);
+  // Dokumentdaten
+  w.el('cbc:ID', invoice.number);
+  w.el('cbc:IssueDate', invoice.issueDate);
+  if (!isCreditNote) w.el('cbc:DueDate', invoice.dueDate);
+  w.el(typeCodeTag, invoice.typeCode);
+  w.el('cbc:Note', invoice.note);
+  w.el('cbc:DocumentCurrencyCode', invoice.currency);
+  w.el('cbc:BuyerReference', invoice.buyerReference);
+
+  if (invoice.orderReference) {
+    w.open('cac:OrderReference');
+    w.el('cbc:ID', invoice.orderReference);
+    w.close('cac:OrderReference');
+  }
+
+  const partyBlock = (p: Invoice['seller']) => {
+    w.open('cac:Party');
+    if (p.electronicAddress) {
+      w.el('cbc:EndpointID', p.electronicAddress, { schemeID: 'EM' });
+    }
+    w.open('cac:PartyName');
+    w.el('cbc:Name', p.name);
+    w.close('cac:PartyName');
+    w.open('cac:PostalAddress');
+    w.el('cbc:StreetName', p.street);
+    w.el('cbc:CityName', p.city);
+    w.el('cbc:PostalZone', p.zip);
+    w.open('cac:Country');
+    w.el('cbc:IdentificationCode', p.countryCode);
+    w.close('cac:Country');
+    w.close('cac:PostalAddress');
+    if (p.vatId) {
+      w.open('cac:PartyTaxScheme');
+      w.el('cbc:CompanyID', p.vatId);
+      w.open('cac:TaxScheme');
+      w.el('cbc:ID', 'VAT');
+      w.close('cac:TaxScheme');
+      w.close('cac:PartyTaxScheme');
+    }
+    if (p.telephone || p.email) {
+      w.open('cac:Contact');
+      w.el('cbc:Name', p.name);
+      w.el('cbc:Telephone', p.telephone);
+      w.el('cbc:ElectronicMail', p.email);
+      w.close('cac:Contact');
+    }
+    w.close('cac:Party');
+  };
+
+  w.open('cac:AccountingSupplierParty');
+  partyBlock(invoice.seller);
+  w.close('cac:AccountingSupplierParty');
+
+  w.open('cac:AccountingCustomerParty');
+  partyBlock(invoice.buyer);
+  w.close('cac:AccountingCustomerParty');
+
+  if (invoice.deliveryDate) {
+    w.open('cac:Delivery');
+    w.el('cbc:ActualDeliveryDate', invoice.deliveryDate);
+    w.close('cac:Delivery');
+  }
+
+  if (invoice.iban) {
+    w.open('cac:PaymentMeans');
+    w.el('cbc:PaymentMeansCode', '30'); // 30 = Kreditüberweisung
+    w.open('cac:PayeeFinancialAccount');
+    w.el('cbc:ID', invoice.iban);
+    w.el('cbc:Name', invoice.seller.name);
+    w.close('cac:PayeeFinancialAccount');
+    w.close('cac:PaymentMeans');
+  }
+
+  if (invoice.paymentTerms) {
+    w.open('cac:PaymentTerms');
+    w.el('cbc:Note', invoice.paymentTerms);
+    w.close('cac:PaymentTerms');
+  }
+
+  // BG-23 Steueraufschlüsselung
+  w.open('cac:TaxTotal');
+  w.el('cbc:TaxAmount', fmt2(totals.taxTotal), { currencyID: cur });
+  for (const g of totals.taxBreakdown) {
+    w.open('cac:TaxSubtotal');
+    w.el('cbc:TaxableAmount', fmt2(g.taxableAmount), { currencyID: cur });
+    w.el('cbc:TaxAmount', fmt2(g.taxAmount), { currencyID: cur });
+    w.open('cac:TaxCategory');
+    w.el('cbc:ID', g.category);
+    w.el('cbc:Percent', String(g.rate));
+    w.open('cac:TaxScheme');
+    w.el('cbc:ID', 'VAT');
+    w.close('cac:TaxScheme');
+    w.close('cac:TaxCategory');
+    w.close('cac:TaxSubtotal');
+  }
+  w.close('cac:TaxTotal');
+
+  // BG-1 berechnete Beträge
+  w.open('cac:LegalMonetaryTotal');
+  w.el('cbc:LineExtensionAmount', fmt2(totals.lineExtensionAmount), { currencyID: cur });
+  w.el('cbc:TaxExclusiveAmount', fmt2(totals.taxExclusiveAmount), { currencyID: cur });
+  w.el('cbc:TaxInclusiveAmount', fmt2(totals.grandTotal), { currencyID: cur });
+  w.el('cbc:PayableAmount', fmt2(totals.payableAmount), { currencyID: cur });
+  w.close('cac:LegalMonetaryTotal');
+
+  invoice.lines.forEach((line, i) => {
+    // BT-131 = Menge × Einzelpreis − Nachlass (BG-20) + Zuschlag (BG-21)
+    const lineAmount = lineNetAmount(line);
+    w.open(lineTagName);
+    w.el('cbc:ID', line.lineId || String(i + 1));
+    w.el(qtyTagName, fmt2(line.quantity), { unitCode: line.unitCode });
+    w.el('cbc:LineExtensionAmount', fmt2(lineAmount), { currencyID: cur });
+    // BG-20/BG-21: AllowanceCharge steht laut XSD vor cac:Item;
+    // der USt-Satz der Position wird geerbt (kein eigener TaxCategory-Zweig nötig)
+    if (line.allowance?.amount) {
+      w.open('cac:AllowanceCharge');
+      w.el('cbc:ChargeIndicator', 'false');
+      if (line.allowance.reason) w.el('cbc:AllowanceChargeReason', line.allowance.reason);
+      w.el('cbc:Amount', fmt2(line.allowance.amount), { currencyID: cur });
+      w.close('cac:AllowanceCharge');
+    }
+    if (line.charge?.amount) {
+      w.open('cac:AllowanceCharge');
+      w.el('cbc:ChargeIndicator', 'true');
+      if (line.charge.reason) w.el('cbc:AllowanceChargeReason', line.charge.reason);
+      w.el('cbc:Amount', fmt2(line.charge.amount), { currencyID: cur });
+      w.close('cac:AllowanceCharge');
+    }
+    w.open('cac:Item');
+    if (line.description) w.el('cbc:Description', line.description);
+    w.el('cbc:Name', line.name);
+    w.open('cac:ClassifiedTaxCategory');
+    w.el('cbc:ID', line.vatCategory);
+    w.el('cbc:Percent', String(line.vatRate));
+    w.open('cac:TaxScheme');
+    w.el('cbc:ID', 'VAT');
+    w.close('cac:TaxScheme');
+    w.close('cac:ClassifiedTaxCategory');
+    w.close('cac:Item');
+    w.open('cac:Price');
+    w.el('cbc:PriceAmount', fmt2(line.unitPrice), { currencyID: cur });
+    w.close('cac:Price');
+    w.close(lineTagName);
+  });
+
+  w.raw(`</${docName}>`);
+  return w.toString();
+}

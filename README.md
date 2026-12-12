@@ -1,0 +1,110 @@
+# E-Rechnung Studio
+
+Webbasiertes Tool zum **Erstellen** und **Anzeigen** elektronischer Rechnungen:
+
+- **XRechnung 3.0** als UBL 2.1 (`Invoice` / `CreditNote`)
+- **ZUGFeRD-kompatibles CII** (`CrossIndustryInvoice`, EN 16931)
+- **ZUGFeRD-PDF erzeugen**: Rechnung als PDF mit eingebetteter CII-XML-Beilage (`factur-x.xml`, AFRelationship `/Data`, ZUGFeRD-XMP)
+- Konformitätsprüfung: **XML-Schema (XSD)** gegen UBL 2.1 / CII D16B und **Schematron** mit den offiziellen KO-SIT-Regeln (EN 16931 + XRechnung/PEPPOL)
+- **Viewer**: rendert eine beliebige UBL-/CII-Rechnung mit dem offiziellen XRechnung-Visualisierer als lesbares HTML
+- **PDF-Viewer**: ZUGFeRD-/Factur-X-PDFs (PDF/A-3 mit eingebetteter XML-Beilage) hochladen — die Rechnungs-XML wird automatisch extrahiert; das PDF selbst lässt sich daneben in der Originalansicht ansehen
+
+## Quickstart
+
+```bash
+cd app
+npm install
+npm run dev        # http://localhost:3000
+```
+
+- **`/`** — Formular mit Live-Berechnung der Beträge; erzeugt XML, validiert (XSD + Schematron) und zeigt eine Vorschau
+- **Positionsnachlässe/-zuschläge** (BG-20/BG-21): je Position optional Betrag + Grund; fließen in BT-131 (Position),
+  BT-106 (Summe) und die USt-Aufschlüsselung ein — in UBL, CII, PDF-Druck und Rückparser
+- **`/viewer`** — XML- oder PDF-Datei hochladen/einfügen → gerenderte Rechnung + Prüfbericht (+ PDF-Originalansicht)
+- **Viewer-Export** — XML herunterladen; CII-Rechnungen als ZUGFeRD-PDF speichern (die Original-XML wird **unverändert**
+  als Beilage eingebettet, kein Regenerieren — so lassen sich auch fremde ZUGFeRD-/Factur-X-Rechnungen zu einem
+  PDF mit Beilage machen; UBL wird mit Hinweis abgelehnt)
+
+Beim PDF-Upload werden die PDF-Objekte serverseitig geparst (`src/lib/pdf/extract.ts`):
+EmbeddedFile-Streams und Filespec-Namen werden dekodiert (inkl. komprimierter Objekt-Streams
+und indirekter `/EF`-Referenzen) und die Rechnungs-XML nach Dateiname/Format bevorzugt
+(`factur-x.xml`, `zugferd-invoice.xml`, `xrechnung.xml`, …). ZUGFeRD 1.0 wird erkannt,
+aber nicht gerendert (klare Fehlermeldung).
+
+## Architektur
+
+```
+Formular (React, zod) ──JSON──▶ /api/invoice ──▶ Generator (UBL oder CII)
+                                   │
+                                   ├── XSD-Validierung  (xmllint-wasm, libxml2)
+                                   └── Schematron       (SaxonJS + offizielle KO-SIT-SEFs)
+
+XML hochladen ─▶ /api/view   ─▶ Format-Erkennung ─▶ Normalisierung (ubl/cii → XR-Modell)
+                                                   └─▶ offizielles xrechnung-html.xsl → HTML (iframe)
+
+ZUGFeRD-PDF ─▶ /api/pdf-extract ─▶ EmbeddedFile parsen (src/lib/pdf/extract.ts)
+                                   └─▶ Rechnungs-XML → /api/view wie oben
+
+Viewer-XML ─▶ /api/zugferd-pdf ─▶ CII-Rückparser ─▶ renderInvoicePdf ─▶ embedZugferd (Original-XML!) → Download
+
+Formular ───▶ /api/pdf ─▶ CII-Generator ─┬─ renderInvoicePdf (Rechnungsdruck, pdf-lib)
+                                          └─▶ embedZugferd (Anhang + AFRelationship + XMP) → PDF-Download
+```
+
+| Baustein | Ort |
+|---|---|
+| Datenmodell + Summenberechnung | `src/lib/model.ts` (zod) |
+| UBL-Generator | `src/lib/generators/ubl.ts` |
+| CII-Generator (ZUGFeRD-XML) | `src/lib/generators/cii.ts` |
+| XSD-Validierung | `src/lib/validation/xsd.ts` |
+| Schematron-Validierung | `src/lib/validation/schematron.ts` |
+| Viewer-Pipeline | `src/lib/viewer/render.ts` |
+| PDF-XML-Extraktion | `src/lib/pdf/extract.ts` |
+| CII-Rückparsen (XML → Modell) | `src/lib/parse/cii-parse.ts` |
+| ZUGFeRD-PDF-Erzeugung | `src/lib/pdf/invoice-pdf.ts` (Rechnungsdruck, pdf-lib) + `src/lib/pdf/embed.ts` (XML-Beilage, AFRelationship, XMP) |
+| API-Routen | `src/app/api/invoice · validate · view · pdf-extract · pdf · zugferd-pdf/route.ts` |
+| Schema-Dateien | `schemas/xsd/ubl` (OASIS UBL 2.1), `schemas/xsd/cii` (CEFDigital D16B-Subset) |
+| Vorkompilierte Stylesheets | `vendor/sef/*.sef.json` (relocatable), Quellen in `vendor/xsl` + `vendor/schematron` |
+
+## Tests
+
+```bash
+npm run test:e2e        # Beispielrechnung → UBL+CII → XSD+Schematron → Viewer
+npm run test:negative   # Verstöße werden erkannt, offizielle Testinstanz im Viewer
+npm run test:ciiparse   # CII generieren → zurückparsen → alle Felder + Summen vergleichen
+npm run test:zugferd    # ZUGFeRD-PDF erzeugen (CII + Rechnungsdruck) und per Extraktor zurücklesen
+npm run test:pdf <pfad> # XML-Beilage aus einem ZUGFeRD-PDF extrahieren, z. B. aus den
+                        # Test-PDFs des Mustangproject (github.com/ZUGFeRD/mustangproject)
+```
+
+Erwartet: `XSD OK | Schematron OK` für beide Formate.
+
+## XRechnung-Version aktualisieren
+
+1. Neues Bundle von <https://xeinkauf.de/xrechnung/versionen-und-bundles/> laden
+2. `vendor/schematron/*.xsl` durch die vorkompilierten Schematron-Stylesheets ersetzen
+3. `vendor/xsl` durch die aktuelle Visualisierung ersetzen (aus dem `xrechnung-visualization`-Repo)
+4. `npm run sef` (kompiliert alle XSLTs mit `xslt3` zu relocatable-SEFs) und `CustomizationID` in
+   `src/lib/generators/ubl.ts` / `cii.ts` anpassen
+
+## Deployment
+
+- **Docker**: `docker build -t e-rechnung-studio app/` & `docker run -p 3000:3000 e-rechnung-studio`
+- **Vercel/Netlify**: Next.js-Projekt aus `app/` deployen; `outputFileTracingIncludes` in
+  `next.config.ts` sorgt dafür, dass Schemas und SEFs mit in die Serverless-Funktion gepackt werden.
+  Die XML-Generierung läuft serverseitig (Node-Runtime), es sind keine nativen Abhängigkeiten nötig
+  (libxml2 als WASM, Saxon in JavaScript).
+
+## Roadmap
+
+- Vollständige **PDF/A-3-Konformität** der erzeugten ZUGFeRD-PDFs (OutputIntent mit ICC-Profil, getaggte Inhalte) + veraPDF-Prüfung — die Anhangstruktur (AF/Names/AFRelationship/XMP) ist bereits standardkonform
+- PDF-Export der angezeigten Rechnung
+- Stapelprüfung mehrerer Dateien
+
+## Lizenz & Drittinhalte
+
+Eigener Code: MIT (siehe [LICENSE](LICENSE)). Enthaltene Standardisierungs-Assets stammen aus
+öffentlichen offiziellen Quellen und unterliegen deren Bedingungen:
+
+- **Schematron/XSD-Referenzen & offizielle XSLT-Visualisierung**: [XRechnung-Leitfaden / xeinkauf.de](https://xeinkauf.de/) (KO-SIT-Bundle) bzw. [xrechnung-visualization](https://github.com/itplr-kosit/xrechnung-visualization)
+- **ZUGFeRD-/Factur-X-Test-PDFs** (nur für lokale Tests, nicht im Repo): [mustangproject](https://github.com/ZUGFeRD/mustangproject)

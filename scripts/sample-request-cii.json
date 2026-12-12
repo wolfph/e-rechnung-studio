@@ -1,0 +1,62 @@
+{
+  "number": "RE-2026-042",
+  "issueDate": "2026-11-20",
+  "typeCode": "380",
+  "currency": "EUR",
+  "buyerReference": "04011000-12345-67",
+  "orderReference": "BEST-2026-77",
+  "note": "Testrechnung aus dem HTTP-Flow.",
+  "paymentTerms": "Zahlbar innerhalb von 30 Tagen.",
+  "dueDate": "2026-12-20",
+  "deliveryDate": "2026-11-18",
+  "iban": "DE02120300000000202051",
+  "format": "cii-zugferd",
+  "seller": {
+    "name": "BeispielKraft GmbH",
+    "street": "Musterstraße 12",
+    "zip": "80331",
+    "city": "München",
+    "countryCode": "DE",
+    "vatId": "DE123456789",
+    "electronicAddress": "buchhaltung@beispielkraft.de",
+    "telephone": "+49 89 1234560",
+    "email": "buchhaltung@beispielkraft.de"
+  },
+  "buyer": {
+    "name": "Musterkunde AG",
+    "street": "Kundenweg 3",
+    "zip": "10115",
+    "city": "Berlin",
+    "countryCode": "DE",
+    "vatId": "DE987654321",
+    "electronicAddress": "rechnungen@musterkunde.de"
+  },
+  "lines": [
+    {
+      "lineId": "1",
+      "name": "Beratung Softwarearchitektur",
+      "quantity": 8,
+      "unitCode": "HUR",
+      "unitPrice": 120,
+      "vatCategory": "S",
+      "vatRate": 19,
+      "allowance": {
+        "amount": 100,
+        "reason": "Treuerabatt"
+      }
+    },
+    {
+      "lineId": "2",
+      "name": "Hosting Basic-Paket",
+      "quantity": 3,
+      "unitCode": "MON",
+      "unitPrice": 49.9,
+      "vatCategory": "S",
+      "vatRate": 7,
+      "charge": {
+        "amount": 9.9,
+        "reason": "Express-Einrichtung"
+      }
+    }
+  ]
+}

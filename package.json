@@ -1,0 +1,39 @@
+{
+  "name": "app",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "sef": "node scripts/compile-stylesheets.mjs",
+    "test:e2e": "tsx scripts/test-e2e.ts",
+    "test:negative": "tsx scripts/test-negative.ts",
+    "test:pdf": "tsx scripts/test-extract.ts",
+    "test:zugferd": "tsx scripts/test-zugferd.ts",
+    "test:ciiparse": "tsx scripts/test-cii-parse.ts"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "next": "16.4.6",
+    "pdf-lib": "^1.17.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "saxon-js": "^2.7.0",
+    "xmllint-wasm": "^5.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.4.6",
+    "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5",
+    "xslt3": "^2.7.0"
+  }
+}

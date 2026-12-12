@@ -1,0 +1,113 @@
+import type { Invoice } from '@/lib/model';
+
+export function sampleInvoice(): Invoice {
+  return {
+    number: 'RE-2026-001',
+    issueDate: new Date().toISOString().slice(0, 10),
+    typeCode: '380',
+    currency: 'EUR',
+    buyerReference: '04011000-12345-67',
+    orderReference: '',
+    note: 'Vielen Dank für Ihren Auftrag.',
+    paymentTerms: 'Zahlbar innerhalb von 14 Tagen.',
+    dueDate: '',
+    iban: 'DE02120300000000202051',
+    deliveryDate: '',
+    format: 'ubl-xrechnung',
+    seller: {
+      name: 'BeispielKraft GmbH',
+      street: 'Musterstraße 12',
+      zip: '80331',
+      city: 'München',
+      countryCode: 'DE',
+      vatId: 'DE123456789',
+      taxNumber: '',
+      electronicAddress: 'buchhaltung@beispielkraft.de',
+      telephone: '+49 89 1234560',
+      email: 'buchhaltung@beispielkraft.de',
+    },
+    buyer: {
+      name: 'Musterkunde AG',
+      street: 'Kundenweg 3',
+      zip: '10115',
+      city: 'Berlin',
+      countryCode: 'DE',
+      vatId: 'DE987654321',
+      taxNumber: '',
+      electronicAddress: 'rechnungen@musterkunde.de',
+      telephone: '',
+      email: '',
+    },
+    lines: [
+      {
+        lineId: '1',
+        name: 'Beratung Softwarearchitektur',
+        description: '',
+        quantity: 8,
+        unitCode: 'HUR',
+        unitPrice: 120,
+        allowance: { amount: 100, reason: 'Treuerabatt' },
+        vatCategory: 'S',
+        vatRate: 19,
+      },
+      {
+        lineId: '2',
+        name: 'Hosting Basic-Paket',
+        description: '',
+        quantity: 3,
+        unitCode: 'MON',
+        unitPrice: 49.9,
+        charge: { amount: 9.9, reason: 'Express-Einrichtung' },
+        vatCategory: 'S',
+        vatRate: 7,
+      },
+    ],
+  };
+}
+
+export function emptyInvoice(): Invoice {
+  const inv = sampleInvoice();
+  return {
+    ...inv,
+    number: '',
+    buyerReference: '',
+    orderReference: '',
+    note: '',
+    paymentTerms: '',
+    iban: '',
+    seller: {
+      ...inv.seller,
+      name: '',
+      street: '',
+      zip: '',
+      city: '',
+      vatId: '',
+      electronicAddress: '',
+      telephone: '',
+      email: '',
+    },
+    buyer: {
+      ...inv.seller,
+      name: '',
+      street: '',
+      zip: '',
+      city: '',
+      vatId: '',
+      electronicAddress: '',
+      telephone: '',
+      email: '',
+    },
+    lines: [
+      {
+        lineId: '1',
+        name: '',
+        description: '',
+        quantity: 1,
+        unitCode: 'C62',
+        unitPrice: 0,
+        vatCategory: 'S',
+        vatRate: 19,
+      },
+    ],
+  };
+}
