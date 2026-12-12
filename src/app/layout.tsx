@@ -30,6 +30,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 Rechnung erstellen
               </Link>
               <Link
+                href="/stapelpruefung"
+                className="rounded-lg px-3 py-2 font-medium text-slate-700 transition hover:bg-slate-100"
+              >
+                Stapelprüfung
+              </Link>
+              <Link
                 href="/viewer"
                 className="rounded-lg px-3 py-2 font-medium text-slate-700 transition hover:bg-slate-100"
               >

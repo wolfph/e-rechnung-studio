@@ -8,6 +8,7 @@ Webbasiertes Tool zum **Erstellen** und **Anzeigen** elektronischer Rechnungen:
 - Konformitätsprüfung: **XML-Schema (XSD)** gegen UBL 2.1 / CII D16B und **Schematron** mit den offiziellen KO-SIT-Regeln (EN 16931 + XRechnung/PEPPOL)
 - **Viewer**: rendert eine beliebige UBL-/CII-Rechnung mit dem offiziellen XRechnung-Visualisierer als lesbares HTML
 - **PDF-Viewer**: ZUGFeRD-/Factur-X-PDFs (PDF/A-3 mit eingebetteter XML-Beilage) hochladen — die Rechnungs-XML wird automatisch extrahiert; das PDF selbst lässt sich daneben in der Originalansicht ansehen
+- **Stapelprüfung**: beliebig viele XML- und ZUGFeRD-PDF-Dateien gleichzeitig prüfen (Drag & Drop), mit Zusammenfassung, Detailfehlern pro Datei und CSV-Prüfbericht
 
 ## Quickstart
 
@@ -62,7 +63,7 @@ Formular ───▶ /api/pdf ─▶ CII-Generator ─┬─ renderInvoicePdf (
 | PDF-XML-Extraktion | `src/lib/pdf/extract.ts` |
 | CII-Rückparsen (XML → Modell) | `src/lib/parse/cii-parse.ts` |
 | ZUGFeRD-PDF-Erzeugung | `src/lib/pdf/invoice-pdf.ts` (Rechnungsdruck, pdf-lib) + `src/lib/pdf/embed.ts` (XML-Beilage, AFRelationship, XMP) |
-| API-Routen | `src/app/api/invoice · validate · view · pdf-extract · pdf · zugferd-pdf/route.ts` |
+| API-Routen | `src/app/api/invoice · validate · batch-validate · view · pdf-extract · pdf · zugferd-pdf/route.ts` |
 | Schema-Dateien | `schemas/xsd/ubl` (OASIS UBL 2.1), `schemas/xsd/cii` (CEFDigital D16B-Subset) |
 | Vorkompilierte Stylesheets | `vendor/sef/*.sef.json` (relocatable), Quellen in `vendor/xsl` + `vendor/schematron` |
 
