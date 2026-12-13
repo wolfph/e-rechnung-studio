@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { BatchResultItem, BatchSummary } from '@/lib/validation-types';
 
 const FORMAT_LABEL: Record<string, string> = {
@@ -97,7 +97,12 @@ export default function BatchPage() {
 
   function downloadCsv() {
     if (!results) return;
-    const escape = (s: string) => `"${s.replaceAll('"', '""')}"`;
+    // Maskierung: Anführungszeichen verdoppeln (RFC 4180) und Formel-Injection
+    // entschärfen — Werte, die mit = + - @ beginnen, in Excel als Text erzwingen.
+    const escape = (s: string) => {
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replaceAll('"', '""')}"`;
+    };
     const rows: string[] = [
       ['Datei', 'Ergebnis', 'Format', 'Quelle', 'XSD', 'Schematron', 'Fehler', 'Warnungen']
         .map(escape)

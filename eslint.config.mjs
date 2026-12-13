@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Fremdcode und Wartungs-Skripte, die nicht am Lint-Standard teilnehmen:
+    "vendor/**",
+    "scripts/*.js",
   ]),
 ]);
 

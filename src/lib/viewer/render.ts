@@ -1,12 +1,24 @@
 import SaxonJS from 'saxon-js';
 import type { InvoiceFormat } from '../validation/xsd';
 import path from 'path';
+import { readFileSync } from 'fs';
 import { pathToFileURL } from 'url';
 
-import sefUblInvoiceXr from '../../../vendor/sef/ubl-invoice-xr.sef.json';
-import sefUblCreditXr from '../../../vendor/sef/ubl-creditnote-xr.sef.json';
-import sefCiiXr from '../../../vendor/sef/cii-xr.sef.json';
-import sefHtml from '../../../vendor/sef/xrechnung-html.sef.json';
+// SEF-Dateien zur Laufzeit lesen und cachen statt als JSON-Module zu importieren:
+// TypeScript würde sonst den gesamten JSON-Inhalt typisieren, was tsc/next build
+// unter Standard-Heap in Out-of-Memory treibt (siehe schematron.ts).
+const sefCache = new Map<string, object>();
+
+function loadSef(name: string): object {
+  let sef = sefCache.get(name);
+  if (!sef) {
+    sef = JSON.parse(
+      readFileSync(path.join(process.cwd(), 'vendor', 'sef', name), 'utf8')
+    ) as object;
+    sefCache.set(name, sef);
+  }
+  return sef;
+}
 
 type SyncTransformArgs = {
   stylesheetInternal: object;
@@ -44,10 +56,10 @@ export function detectFormat(xml: string): SourceFormat {
   );
 }
 
-const NORMALIZER: Record<SourceFormat, object> = {
-  ubl: sefUblInvoiceXr as object,
-  'ubl-creditnote': sefUblCreditXr as object,
-  cii: sefCiiXr as object,
+const NORMALIZER: Record<SourceFormat, string> = {
+  ubl: 'ubl-invoice-xr.sef.json',
+  'ubl-creditnote': 'ubl-creditnote-xr.sef.json',
+  cii: 'cii-xr.sef.json',
 };
 
 /**
@@ -56,10 +68,10 @@ const NORMALIZER: Record<SourceFormat, object> = {
  */
 export function renderInvoiceHtml(xml: string): { html: string; format: SourceFormat } {
   const format = detectFormat(xml);
-  const xr = runXslt(NORMALIZER[format], xml);
+  const xr = runXslt(loadSef(NORMALIZER[format]), xml);
   const html = SaxonJS.transform(
     {
-      stylesheetInternal: sefHtml as object,
+      stylesheetInternal: loadSef('xrechnung-html.sef.json'),
       sourceText: xr,
       destination: 'serialized',
       // Relative Ressourcen (CSS/JS) zur Laufzeit auflösen

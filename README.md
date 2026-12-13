@@ -13,7 +13,6 @@ Webbasiertes Tool zum **Erstellen** und **Anzeigen** elektronischer Rechnungen:
 ## Quickstart
 
 ```bash
-cd app
 npm install
 npm run dev        # http://localhost:3000
 ```
@@ -89,14 +88,21 @@ Erwartet: `XSD OK | Schematron OK` für beide Formate.
 - **Eingabeprüfungen** (`src/lib/model.ts`): IBAN-Prüfziffer (Mod-97, Leerzeichen werden normalisiert),
   echte Kalenderdaten (statt nur Format-Regex), ISO-4217-Währungen und ISO-3166-Ländercodes
   (Eingaben werden auf Großschreibung normalisiert).
+- **Pflichtangaben**: IBAN (BT-84) ist Pflicht (Zahlungsangaben BR-DE-1); der Verkäufer braucht
+  mindestens USt-IdNr. (BT-31) oder Register-/Identifikationsnummer (BT-30, BR-CO-26); das
+  Fälligkeitsdatum darf nicht vor dem Rechnungsdatum liegen.
 - **Fälligkeitsdatum**: In UBL-Gutschriften (kein `DueDate`-Element) via
   `cac:PaymentMeans/cbc:PaymentDueDate`, in CII via `SpecifiedTradePaymentTerms` — auch ohne
   Zahlungsbedingungen-Freitext.
 - **Rundung**: Kaufmännisch (weg von Null) mit Float-Toleranz; Summen aus den gerundeten
   Positionsbeträgen, Beträge mit 2, Mengen/Preise mit bis zu 4 Nachkommastellen.
-- **API-Schutz** (`src/lib/api-guard.ts`): Body-Größenlimits (1–25 MB je Route) und
-  In-Memory-Rate-Limits pro IP (z. B. 30 Req/Min für validate/view/invoice, 6/Min für die
-  Stapelprüfung); die Stapelprüfung begrenzt außerdem Dateianzahl (50) und -größe (20 MB).
+- **API-Schutz** (`src/lib/api-guard.ts`): Body-Größenlimits (1–25 MB je Route), die auch bei
+  Chunked-Transfer ohne Content-Length beim Streamen greifen, und In-Memory-Rate-Limits pro IP
+  (z. B. 30 Req/Min für validate/view/invoice, 6/Min für die Stapelprüfung); die Stapelprüfung
+  begrenzt außerdem Dateianzahl (50), Dateigröße (20 MB) und Gesamtgröße (100 MB) pro Lauf.
+  Das Rate-Limit ist pro Serverinstanz; für ernsthafte Abwehr gehört es an den Reverse-Proxy/CDN.
+- **CI**: GitHub Actions (`.github/workflows/ci.yml`) — `npm ci`, `tsc --noEmit`, ESLint, Build
+  (alles mit Standard-Heap) und alle Testskripte bei jedem Push auf `main` und jedem PR.
 
 ## XRechnung-Version aktualisieren
 
@@ -109,8 +115,8 @@ Erwartet: `XSD OK | Schematron OK` für beide Formate.
 
 ## Deployment
 
-- **Docker**: `docker build -t e-rechnung-studio app/` & `docker run -p 3000:3000 e-rechnung-studio`
-- **Vercel/Netlify**: Next.js-Projekt aus `app/` deployen; `outputFileTracingIncludes` in
+- **Docker**: `docker build -t e-rechnung-studio .` & `docker run -p 3000:3000 e-rechnung-studio`
+- **Vercel/Netlify**: Repository direkt deployen; `outputFileTracingIncludes` in
   `next.config.ts` sorgt dafür, dass Schemas und SEFs mit in die Serverless-Funktion gepackt werden.
   Die XML-Generierung läuft serverseitig (Node-Runtime), es sind keine nativen Abhängigkeiten nötig
   (libxml2 als WASM, Saxon in JavaScript).

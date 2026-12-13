@@ -64,6 +64,13 @@ export function isValidIsoDate(raw: string): boolean {
 /* Rechteinhaber-/Teilnehmerdaten                                      */
 /* ------------------------------------------------------------------ */
 
+/** ISO-3166-1 alpha-2, gemeinsam für BT-40/BT-55 und BT-80 (Lieferland) */
+export const countryCodeSchema = z
+  .string()
+  .length(2, 'ISO-Code, z. B. DE')
+  .transform((v) => v.toUpperCase())
+  .refine((v) => iso3166alpha2.has(v), 'Kein gültiger ISO-3166-Ländercode');
+
 export const partySchema = z.object({
   /** BT-27/BT-44 Name (juristischer Name) */
   name: z.string().min(1, 'Pflichtfeld'),
@@ -76,11 +83,7 @@ export const partySchema = z.object({
   /** BT-37/BT-53 Ort */
   city: z.string().min(1, 'Pflichtfeld'),
   /** BT-40/BT-55 ISO-3166-1 alpha-2 */
-  countryCode: z
-    .string()
-    .length(2, 'ISO-Code, z. B. DE')
-    .transform((v) => v.toUpperCase())
-    .refine((v) => iso3166alpha2.has(v), 'Kein gültiger ISO-3166-Ländercode')
+  countryCode: countryCodeSchema
     .default('DE'),
   /** BT-31/BT-48 USt-IdNr. */
   vatId: z.string().min(1).optional(),
@@ -137,7 +140,7 @@ const max4Decimals = (label: string) =>
 
 export const lineItemSchema = z
   .object({
-    /** BT-154 Positionsnummer */
+    /** BT-126 Positionsnummer */
     lineId: z.string().default(''),
     /** BT-153 Bezeichnung */
     name: z.string().min(1, 'Pflichtfeld'),
@@ -249,16 +252,16 @@ export const invoiceSchema = z
       .refine((v) => !v || isValidIsoDate(v), 'Datum im Format YYYY-MM-DD (real gültig)')
       .optional(),
     /** BT-80 Lieferland (Pflicht bei Kategorie K, BR-IC-12) */
-    shipToCountryCode: z.string().length(2, 'ISO-Code, z. B. BE').optional(),
+    shipToCountryCode: countryCodeSchema.optional(),
     /** BT-78 Liefer-PLZ (Pflicht, wenn die Lieferadresse übermittelt wird, BR-DE-11) */
     shipToZip: z.string().optional(),
     /** BT-77 Lieferort (Pflicht, wenn die Lieferadresse übermittelt wird, BR-DE-10) */
     shipToCity: z.string().optional(),
-    /** BT-84 IBAN des Zahlungsziels */
+    /** BT-84 IBAN des Zahlungsziels (Pflicht: Zahlungsangaben sind BR-DE-1/BR-DE-23-ah) */
     iban: z
       .string()
-      .refine((v) => !v || isValidIban(v), 'Ungültige IBAN (Format oder Prüfziffer)')
-      .optional(),
+      .min(1, 'IBAN ist Pflicht (Zahlungsangaben BR-DE-1)')
+      .refine((v) => isValidIban(v), 'Ungültige IBAN (Format oder Prüfziffer)'),
     /** Ziel­format der XML */
     format: z.enum(['ubl-xrechnung', 'cii-zugferd']).default('ubl-xrechnung'),
     seller: partySchema,
@@ -305,6 +308,24 @@ export const invoiceSchema = z
           });
         }
       }
+    }
+    // Fälligkeitsdatum nicht vor Rechnungsdatum
+    if (inv.dueDate && inv.dueDate < inv.issueDate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['dueDate'],
+        message: 'Das Fälligkeitsdatum liegt vor dem Rechnungsdatum',
+      });
+    }
+    // BR-CO-26: Der Verkäufer braucht mindestens eine Steuerkennung —
+    // USt-IdNr. (BT-31) oder Register-/Identifikationsnummer (BT-30)
+    if (!inv.seller.vatId?.trim() && !inv.seller.companyId?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['seller', 'companyId'],
+        message:
+          'Ohne USt-IdNr. bitte eine Register- bzw. Identifikationsnummer (BT-30) angeben',
+      });
     }
     // Nicht steuerbare Umsätze (O): keine USt-IdNr. von Verkäufer oder Käufer
     // (BR-O-02: BT-31/BT-63/BT-48 dürfen nicht vorhanden sein)
@@ -378,14 +399,13 @@ export function computeTotals(invoice: Invoice): Totals {
   for (const line of invoice.lines) {
     // Nachlass/Zuschlag erbt den USt-Satz der Position
     const base = lineNetAmount(line);
-    const key = `${line.vatCategory}@${line.vatRate}`;
+    // Nicht nur nach Kategorie+Satz gruppieren, sondern auch nach Befreiungsgrund:
+    // Zwei steuerfreie Positionen mit unterschiedlichen Gründen (z. B. § 4 Nr. 8
+    // vs. § 19 UStG) erzeugen getrennte Breakdowns, damit kein Grund verloren geht.
+    const key = `${line.vatCategory}@${line.vatRate}@${line.vatExemptionReasonCode ?? ''}@${line.vatExemptionReason ?? ''}`;
     const entry = grouped.get(key);
     if (entry) {
       entry.taxableAmount = round2(entry.taxableAmount + base);
-      if (!entry.exemptionReason && line.vatExemptionReason)
-        entry.exemptionReason = line.vatExemptionReason;
-      if (!entry.exemptionReasonCode && line.vatExemptionReasonCode)
-        entry.exemptionReasonCode = line.vatExemptionReasonCode;
     } else {
       grouped.set(key, {
         category: line.vatCategory,

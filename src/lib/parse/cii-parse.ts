@@ -75,8 +75,11 @@ function parseParty(tradeParty: Any | undefined): Party {
   const fcReg = taxRegistrations.find((t) => str(t, 'ID', '@_schemeID') === 'FC');
   const contacts = asArray(tradeParty?.['DefinedTradeContact']);
   const contact = contacts[0];
+  const legalOrg = tradeParty?.['SpecifiedLegalOrganization'] as Any | undefined;
   return {
     name: str(tradeParty, 'Name') || 'Unbekannt',
+    tradeName: str(legalOrg, 'TradingBusinessName') || undefined,
+    companyId: str(legalOrg, 'ID') || undefined,
     street: str(address, 'LineOne') || '-',
     zip: str(address, 'PostcodeCode') || '-',
     city: str(address, 'CityName') || '-',
@@ -228,7 +231,14 @@ export function parseCiiInvoice(xml: string): Invoice {
     paymentTerms: str(paymentTerms, 'Description') || undefined,
     dueDate: dueDateDT ? parseDateTime102(dueDateDT) : undefined,
     deliveryDate: deliveryDT ? parseDateTime102(deliveryDT) : undefined,
-    iban: iban || undefined,
+    iban: iban || '',
+    // Lieferadresse (BG-13) aus ShipToTradeParty, falls vorhanden
+    shipToCountryCode:
+      str(deliveryHeader, 'ShipToTradeParty', 'PostalTradeAddress', 'CountryID') || undefined,
+    shipToZip:
+      str(deliveryHeader, 'ShipToTradeParty', 'PostalTradeAddress', 'PostcodeCode') || undefined,
+    shipToCity:
+      str(deliveryHeader, 'ShipToTradeParty', 'PostalTradeAddress', 'CityName') || undefined,
     format: 'cii-zugferd',
     seller: parseParty(header?.['SellerTradeParty'] as Any | undefined),
     buyer: parseParty(header?.['BuyerTradeParty'] as Any | undefined),

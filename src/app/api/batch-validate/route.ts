@@ -4,12 +4,13 @@ import { validateAgainstXsd } from '@/lib/validation/xsd';
 import { validateAgainstSchematron } from '@/lib/validation/schematron';
 import { extractInvoiceXmlFromPdf, PdfExtractError } from '@/lib/pdf/extract';
 import type { BatchResultItem, BatchSummary, ValidationReport } from '@/lib/validation-types';
-import { bodySizeLimit, rateLimit } from '@/lib/api-guard';
+import { rateLimit, bodySizeLimit } from '@/lib/api-guard';
 
 export const runtime = 'nodejs';
 
 const MAX_FILES = 50;
 const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20 MB pro Datei
+const MAX_TOTAL_BYTES = 100 * 1024 * 1024; // 100 MB gesamt pro Lauf
 
 /**
  * POST multipart/form-data mit einem oder mehreren Feldern „files“.
@@ -20,6 +21,10 @@ const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20 MB pro Datei
 export async function POST(request: Request) {
   const rateError = rateLimit(request, 'batch-validate', 6, 60000);
   if (rateError) return NextResponse.json({ error: rateError }, { status: 429 });
+  // Vorab-Prüfung über Content-Length (greift nicht bei Chunked-Transfer,
+  // verhindert aber den teuren formData()-Parse bei übergroßen Anfragen)
+  const sizeError = bodySizeLimit(request, MAX_TOTAL_BYTES + 2 * 1024 * 1024);
+  if (sizeError) return NextResponse.json({ error: sizeError }, { status: 413 });
   let form: FormData;
   try {
     form = await request.formData();
@@ -37,6 +42,15 @@ export async function POST(request: Request) {
   if (files.length > MAX_FILES) {
     return NextResponse.json(
       { error: `Zu viele Dateien: ${files.length} (maximal ${MAX_FILES} pro Lauf)` },
+      { status: 413 },
+    );
+  }
+  const totalBytes = files.reduce((s, f) => s + f.size, 0);
+  if (totalBytes > MAX_TOTAL_BYTES) {
+    return NextResponse.json(
+      {
+        error: `Gesamtgröße zu groß: ${(totalBytes / 1024 / 1024).toFixed(1)} MB (maximal ${MAX_TOTAL_BYTES / 1024 / 1024} MB pro Lauf)`,
+      },
       { status: 413 },
     );
   }

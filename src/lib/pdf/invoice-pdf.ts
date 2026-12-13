@@ -93,11 +93,20 @@ const LIGHT = rgb(0.92, 0.94, 0.97);
 
   page.drawText(sanitize(s.name), { x: margin, y, size: 14, font: bold, color: BLACK });
   y -= 17;
+  if (s.tradeName && s.tradeName !== s.name) {
+    page.drawText(sanitize(`„${s.tradeName}“`), { x: margin, y, size: 9.5, font, color: GREY });
+    y -= 13;
+  }
   for (const line of [s.street, `${s.zip} ${s.city}`, s.countryCode.toUpperCase()]) {
     page.drawText(sanitize(line), { x: margin, y, size: 9.5, font, color: GREY });
     y -= 13;
   }
-  const sellerMeta = [s.vatId ? `USt-IdNr.: ${s.vatId}` : s.taxNumber ? `Steuernummer: ${s.taxNumber}` : '', s.email ?? '', s.telephone ?? ''].filter(Boolean);
+  const sellerMeta = [
+    s.vatId ? `USt-IdNr.: ${s.vatId}` : s.taxNumber ? `Steuernummer: ${s.taxNumber}` : '',
+    s.companyId ? `Reg.-Nr.: ${s.companyId}` : '',
+    s.email ?? '',
+    s.telephone ?? '',
+  ].filter(Boolean);
   for (const line of sellerMeta as string[]) {
     page.drawText(sanitize(line), { x: margin, y, size: 9.5, font, color: GREY });
     y -= 13;
@@ -109,6 +118,10 @@ const LIGHT = rgb(0.92, 0.94, 0.97);
   by -= 15;
   for (const line of [b.street, `${b.zip} ${b.city}`, b.countryCode.toUpperCase()]) {
     page.drawText(sanitize(line), { x: buyerX, y: by, size: 9.5, font, color: BLACK });
+    by -= 13;
+  }
+  if (b.vatId) {
+    page.drawText(sanitize(`USt-IdNr.: ${b.vatId}`), { x: buyerX, y: by, size: 9.5, font, color: BLACK });
     by -= 13;
   }
 
@@ -125,6 +138,16 @@ const LIGHT = rgb(0.92, 0.94, 0.97);
     ['Rechnungsdatum', formatDate(invoice.issueDate)],
     ['Leitweg-ID', invoice.buyerReference],
     ...(invoice.deliveryDate ? [['Lieferdatum', formatDate(invoice.deliveryDate)] as [string, string]] : []),
+    ...(invoice.shipToCity || invoice.shipToZip
+      ? [
+          [
+            'Lieferadresse',
+            [invoice.shipToZip, invoice.shipToCity, invoice.shipToCountryCode]
+              .filter(Boolean)
+              .join(' '),
+          ] as [string, string],
+        ]
+      : []),
     ...(invoice.orderReference ? [['Bestellreferenz', invoice.orderReference] as [string, string]] : []),
     ...(invoice.note ? [['Hinweis', invoice.note] as [string, string]] : []),
   ];
@@ -217,7 +240,17 @@ const LIGHT = rgb(0.92, 0.94, 0.97);
   sumRow('Nettobetrag', formatAmount(totals.taxExclusiveAmount, curr));
   for (const t of totals.taxBreakdown) {
     const rate = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(t.rate);
-    sumRow(`zzgl. ${rate} % USt (${t.category})`, formatAmount(t.taxAmount, curr), false, true);
+    if (t.exemptionReason || t.exemptionReasonCode) {
+      // Steuerfrei/–beaufschlagt: Grund statt Prozent ausweisen (BT-120/BT-121)
+      const reason = [t.exemptionReason, t.exemptionReasonCode].filter(Boolean).join(' · ');
+      sumRow(`Steuerschlüssel ${t.category}`, formatAmount(t.taxAmount, curr), false, true);
+      for (const rl of wrapText(`Befreiungsgrund: ${reason}`, font, 8, A4.width - margin - sumLabelX - 10)) {
+        page.drawText(sanitize(rl), { x: sumLabelX, y, size: 8, font, color: GREY });
+        y -= 11;
+      }
+    } else {
+      sumRow(`zzgl. ${rate} % USt (${t.category})`, formatAmount(t.taxAmount, curr), false, true);
+    }
   }
   y -= 4;
   page.drawLine({ start: { x: sumLabelX - 10, y: y + 6 }, end: { x: colTotal, y: y + 6 }, thickness: 0.7, color: BLACK });

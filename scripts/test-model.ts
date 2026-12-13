@@ -7,7 +7,9 @@ import {
   iso3166alpha2,
   invoiceSchema,
   normalizeIban,
+  computeTotals,
 } from '../src/lib/model';
+import { esc } from '../src/lib/xml-writer';
 
 let failed = 0;
 function check(name: string, ok: boolean, detail?: string) {
@@ -48,7 +50,7 @@ const base = {
   currency: 'EUR',
   buyerReference: '04011000-12345-67',
   iban: 'DE02120300000000202051',
-  seller: { name: 'V GmbH', street: 'W 1', zip: '80331', city: 'München', countryCode: 'DE' },
+  seller: { name: 'V GmbH', street: 'W 1', zip: '80331', city: 'München', countryCode: 'DE', vatId: 'DE123456789' },
   buyer: { name: 'K AG', street: 'W 2', zip: '10115', city: 'Berlin', countryCode: 'DE' },
   lines: [{ name: 'Pos', quantity: 1, unitCode: 'C62', unitPrice: 10, vatCategory: 'S', vatRate: 19 }],
 };
@@ -70,6 +72,63 @@ check('IBAN mit Leerzeichen akzeptiert', (() => {
 })());
 check('unrealistisches Rechnungsdatum abgelehnt', issuesOf({ ...base, issueDate: '2026-02-30' }).length > 0);
 check('unrealistisches Fälligkeitsdatum abgelehnt', issuesOf({ ...base, dueDate: '2026-13-01' }).length > 0);
+
+/* Neu (Review Runde 2): Pflicht- und Plausibilitätsregeln */
+check('fehlende IBAN abgelehnt (Zahlungsangaben BR-DE-1)', issuesOf({ ...base, iban: '' }).some((m) => m.includes('IBAN')));
+check('Verkäufer ohne USt-IdNr. und ohne Registernummer abgelehnt (BR-CO-26)', (() => {
+  const r = invoiceSchema.safeParse({
+    ...base,
+    seller: { ...base.seller, vatId: undefined, companyId: undefined },
+  });
+  return !r.success;
+})());
+check('Verkäufer nur mit Registernummer akzeptiert', (() => {
+  const r = invoiceSchema.safeParse({
+    ...base,
+    seller: { ...base.seller, vatId: undefined, companyId: 'HRB 12345' },
+  });
+  return r.success;
+})());
+check('Fälligkeit vor Rechnungsdatum abgelehnt', (() => {
+  const r = invoiceSchema.safeParse({ ...base, dueDate: '2026-01-14' });
+  return !r.success;
+})());
+check('Lieferland xx abgelehnt (ISO-3166)', (() => {
+  const r = invoiceSchema.safeParse({ ...base, shipToCountryCode: 'xx' });
+  return !r.success;
+})());
+check('Lieferland be normalisiert', (() => {
+  const r = invoiceSchema.safeParse({ ...base, shipToCountryCode: 'be' });
+  return r.success && r.data.shipToCountryCode === 'BE';
+})());
+
+/* Steuerzeichen im XML-Escaping (esc) */
+check('esc entfernt Steuerzeichen (U+000B)', esc('Test\u000bGmbH') === 'TestGmbH');
+check('esc behält \t \n \r', esc('a\tb\nc\rd') === 'a\tb\nc\rd');
+
+/* Befreiungsgründe bei gleicher Kategorie + gleichem Satz getrennt (Punkt 2) */
+const multiExemption = computeTotals(
+  invoiceSchema.parse({
+    ...base,
+    seller: { ...base.seller, vatId: 'DE123456789' },
+    lines: [
+      {
+        name: 'A', quantity: 1, unitCode: 'C62', unitPrice: 100,
+        vatCategory: 'E', vatRate: 0, vatExemptionReason: 'Kleinunternehmer § 19 UStG',
+      },
+      {
+        name: 'B', quantity: 1, unitCode: 'C62', unitPrice: 50,
+        vatCategory: 'E', vatRate: 0, vatExemptionReason: 'Steuerfrei nach § 4 Nr. 8 UStG',
+      },
+    ],
+  })
+);
+check(
+  'zwei E-Positionen mit unterschiedlichen Gründen → zwei Breakdowns',
+  multiExemption.taxBreakdown.length === 2 &&
+    new Set(multiExemption.taxBreakdown.map((t) => t.exemptionReason)).size === 2,
+  `got ${multiExemption.taxBreakdown.length} Breakdown(s)`
+);
 
 /* Codelisten in sich: Stichproben */
 check('ISO-4217 enthält EUR/USD/CHF', iso4217.has('EUR') && iso4217.has('USD') && iso4217.has('CHF'));

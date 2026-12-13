@@ -83,11 +83,18 @@ async function main() {
   );
   ok = ok && warnOk;
 
-  // Viewer auf fremder (offizieller) Testinstanz
-  const instance = readFileSync('../_downloads/visualization/test/instances/maxRechnung_ubl.xml', 'utf8');
-  const v = renderInvoiceHtml(instance);
-  writeFileSync('_viewer-official.html', v.html);
-  console.log('official instance viewer:', v.format, v.html.length, 'bytes');
+  // Viewer auf fremder (offizieller) Testinstanz — die Instanz liegt nicht im
+  // Repo (Lizenz des xrechnung-visualization-Testbestands); Fall überspringen,
+  // wenn sie auf dieser Maschine nicht vorhanden ist.
+  const instancePath = '../_downloads/visualization/test/instances/maxRechnung_ubl.xml';
+  try {
+    const instance = readFileSync(instancePath, 'utf8');
+    const v = renderInvoiceHtml(instance);
+    writeFileSync('_viewer-official.html', v.html);
+    console.log('official instance viewer:', v.format, v.html.length, 'bytes');
+  } catch {
+    console.log(`SKIP official instance viewer (${instancePath} nicht gefunden)`);
+  }
 
   if (!ok) process.exit(1);
 }

@@ -176,8 +176,13 @@ export default function CreatePage() {
             <Field label="Bestellreferenz" path="orderReference" errors={errors}>
               <input className={inputCls} value={invoice.orderReference ?? ''} onChange={(e) => set('orderReference', e.target.value)} />
             </Field>
-            <Field label="IBAN" path="iban" errors={errors}>
-              <input className={inputCls} value={invoice.iban ?? ''} onChange={(e) => set('iban', e.target.value)} />
+            <Field label="IBAN" path="iban" errors={errors} required hint="BT-84">
+              <input
+                className={inputCls}
+                placeholder="DE02 1203 0000 0000 2020 51"
+                value={invoice.iban ?? ''}
+                onChange={(e) => set('iban', e.target.value)}
+              />
             </Field>
             <div className="sm:col-span-3">
               <Field label="Bemerkung" path="note" errors={errors}>
@@ -655,8 +660,18 @@ function PartyCard({
         <Field label="Steuernummer" path={`${prefix}.taxNumber`} errors={errors} hint="BT-32/50">
           <input className={inputCls} value={party.taxNumber ?? ''} onChange={(e) => set({ taxNumber: e.target.value || undefined })} />
         </Field>
-        <Field label="Register-/Firmennummer" path={`${prefix}.companyId`} errors={errors} hint="BT-30/47">
-          <input className={inputCls} value={party.companyId ?? ''} onChange={(e) => set({ companyId: e.target.value || undefined })} />
+        <Field
+          label="Register-/Firmennummer"
+          path={`${prefix}.companyId`}
+          errors={errors}
+          hint="BT-30/47"
+        >
+          <input
+            className={inputCls}
+            placeholder="Pflicht, wenn keine USt-IdNr."
+            value={party.companyId ?? ''}
+            onChange={(e) => set({ companyId: e.target.value || undefined })}
+          />
         </Field>
         {withContact ? (
           <>

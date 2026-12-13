@@ -1,7 +1,19 @@
 /** Minimaler XML-Schreiber mit sauberer Einrückung und Escaping. */
 
+/**
+ * Entfernt Zeichen, die in XML 1.0 nicht erlaubt sind (z. B. Steuerzeichen
+ * wie \x0B beim Kopieren aus PDFs/Word) — sonst „PCDATA invalid Char value 11“.
+ * Erlaubt: \t \n \r, U+0020–U+D7FF, U+E000–U+FFFD, U+10000–U+10FFFF.
+ */
+export function stripInvalidXmlChars(value: string): string {
+  return value.replace(
+    /[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu,
+    ''
+  );
+}
+
 export function esc(value: string): string {
-  return value
+  return stripInvalidXmlChars(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

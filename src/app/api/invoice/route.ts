@@ -4,21 +4,17 @@ import { generateUbl } from '@/lib/generators/ubl';
 import { generateCii } from '@/lib/generators/cii';
 import { validateAgainstXsd } from '@/lib/validation/xsd';
 import { validateAgainstSchematron } from '@/lib/validation/schematron';
-import { bodySizeLimit, rateLimit } from '@/lib/api-guard';
+import { readJsonWithLimit, rateLimit } from '@/lib/api-guard';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
-  const sizeError = bodySizeLimit(request, 1048576);
-  if (sizeError) return NextResponse.json({ error: sizeError }, { status: 413 });
   const rateError = rateLimit(request, 'invoice', 30, 60000);
   if (rateError) return NextResponse.json({ error: rateError }, { status: 429 });
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Ungültiges JSON' }, { status: 400 });
-  }
+  const parsedBody = await readJsonWithLimit<unknown>(request, 1048576);
+  if (!parsedBody.ok)
+    return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
+  const body = parsedBody.data;
 
   const parsed = invoiceSchema.safeParse(body);
   if (!parsed.success) {

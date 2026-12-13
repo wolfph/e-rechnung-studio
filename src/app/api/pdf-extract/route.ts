@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { bodySizeLimit, rateLimit } from '@/lib/api-guard';
+import { readBytesWithLimit, readBodyWithLimit, rateLimit } from '@/lib/api-guard';
 import {
   extractInvoiceXmlFromPdf,
   PdfExtractError,
@@ -9,8 +9,6 @@ export const runtime = 'nodejs';
 
 /** POST { data: base64, filename? } oder Raw-Upload (Content-Type: application/pdf) */
 export async function POST(request: Request) {
-  const sizeError = bodySizeLimit(request, 26214400);
-  if (sizeError) return NextResponse.json({ error: sizeError }, { status: 413 });
   const rateError = rateLimit(request, 'pdf-extract', 10, 60000);
   if (rateError) return NextResponse.json({ error: rateError }, { status: 429 });
   try {
@@ -18,9 +16,11 @@ export async function POST(request: Request) {
     const contentType = request.headers.get('content-type') ?? '';
 
     if (contentType.includes('application/json')) {
+      const bodyRes = await readBodyWithLimit(request, 26214400);
+      if (!bodyRes.ok) return NextResponse.json({ error: bodyRes.error }, { status: 413 });
       let body: { data?: string; filename?: string };
       try {
-        body = await request.json();
+        body = JSON.parse(bodyRes.data) as { data?: string; filename?: string };
       } catch {
         return NextResponse.json({ error: 'Ungültiges JSON' }, { status: 400 });
       }
@@ -38,9 +38,10 @@ export async function POST(request: Request) {
       }
       bytes = new Uint8Array(buf);
     } else {
-      // Raw-Upload: PDF-Binary direkt als Body
-      const buf = Buffer.from(await request.arrayBuffer());
-      bytes = new Uint8Array(buf);
+      // Raw-Upload: PDF-Binary direkt als Body (gestreamt, mit Größenlimit)
+      const bodyRes = await readBytesWithLimit(request, 26214400);
+      if (!bodyRes.ok) return NextResponse.json({ error: bodyRes.error }, { status: 413 });
+      bytes = bodyRes.data;
     }
 
     const result = extractInvoiceXmlFromPdf(bytes);

@@ -1,29 +1,42 @@
 import SaxonJS from 'saxon-js';
 import { XMLParser } from 'fast-xml-parser';
+import { readFileSync } from 'fs';
+import path from 'path';
 import type { SchemaIssue } from './xsd';
 import type { InvoiceFormat } from './xsd';
 
-// Stufe 1: CEN-Kernregeln (BR-xx, BR-CO-xx, BR-S-xx, …) — offizielle
-// EN-16931-Schematron-Regeln aus ConnectingEurope/eInvoicing-EN16931
-import sefEnUbl from '../../../vendor/sef/en16931-ubl-validation.sef.json';
-import sefEnCii from '../../../vendor/sef/en16931-cii-validation.sef.json';
-// Stufe 2: XRechnung-CIUS (BR-DE-*, PEPPOL-EN16931-R*) — offizielle KO-SIT-Regeln
-import sefXrUbl from '../../../vendor/sef/xrechnung-ubl-validation.sef.json';
-import sefXrCii from '../../../vendor/sef/xrechnung-cii-validation.sef.json';
+// SEF-Dateien zur Laufzeit lesen und cachen statt als JSON-Module zu importieren:
+// TypeScript würde sonst den gesamten JSON-Inhalt (bis zu ~7 MB pro Datei) typisieren,
+// was tsc/next build unter Standard-Heap in Out-of-Memory treibt.
+const sefCache = new Map<string, object>();
+
+function loadSef(name: string): object {
+  let sef = sefCache.get(name);
+  if (!sef) {
+    sef = JSON.parse(
+      readFileSync(path.join(process.cwd(), 'vendor', 'sef', name), 'utf8')
+    ) as object;
+    sefCache.set(name, sef);
+  }
+  return sef;
+}
 
 interface Stage {
-  sef: object;
+  sef: string; // Dateiname in vendor/sef
   label: string;
 }
 
+// Stufe 1: CEN-Kernregeln (BR-xx, BR-CO-xx, BR-S-xx, …) — offizielle
+// EN-16931-Schematron-Regeln aus ConnectingEurope/eInvoicing-EN16931
+// Stufe 2: XRechnung-CIUS (BR-DE-*, PEPPOL-EN16931-R*) — offizielle KO-SIT-Regeln
 const STAGES: Record<InvoiceFormat, Stage[]> = {
   ubl: [
-    { sef: sefEnUbl as object, label: 'EN 16931' },
-    { sef: sefXrUbl as object, label: 'XRechnung' },
+    { sef: 'en16931-ubl-validation.sef.json', label: 'EN 16931' },
+    { sef: 'xrechnung-ubl-validation.sef.json', label: 'XRechnung' },
   ],
   cii: [
-    { sef: sefEnCii as object, label: 'EN 16931' },
-    { sef: sefXrCii as object, label: 'XRechnung' },
+    { sef: 'en16931-cii-validation.sef.json', label: 'EN 16931' },
+    { sef: 'xrechnung-cii-validation.sef.json', label: 'XRechnung' },
   ],
 };
 
@@ -57,7 +70,7 @@ export async function validateAgainstSchematron(
     try {
       const res = SaxonJS.transform(
         {
-          stylesheetInternal: stage.sef,
+          stylesheetInternal: loadSef(stage.sef),
           sourceText: xml,
           destination: 'serialized',
         },

@@ -27,7 +27,7 @@ async function main() {
   console.log('XML identisch:', identical);
 
   // 5) Struktur — strukturiert prüfen (Dicts liegen in Objekt-Streams, Text-grep greift ins Leere)
-  const { PDFDocument, PDFName, PDFDict, PDFRawStream } = await import('pdf-lib');
+  const { PDFDocument, PDFName, PDFDict } = await import('pdf-lib');
   const reloaded = await PDFDocument.load(pdfBytes);
   console.log('reload ok, pages:', reloaded.getPageCount());
   let afRelationship = false;
