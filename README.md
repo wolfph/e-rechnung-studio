@@ -7,6 +7,7 @@ Webbasiertes Tool zum **Erstellen** und **Anzeigen** elektronischer Rechnungen:
 - **ZUGFeRD-PDF erzeugen**: Rechnung als PDF mit eingebetteter CII-XML-Beilage (`factur-x.xml`, AFRelationship `/Data`, ZUGFeRD-XMP)
 - Konformitätsprüfung: **XML-Schema (XSD)** gegen UBL 2.1 / CII D16B und **zweistufiges Schematron** wie der KoSIT-Validator: zuerst die EN-16931-Kernregeln (CEN: BR-xx, BR-CO-xx, BR-S-xx …), dann die offiziellen KO-SIT-Regeln (XRechnung-CIUS + PEPPOL). „Soll"-Regeln und Hinweise werden als Warnungen ausgewiesen und machen die Rechnung nicht ungültig
 - **Viewer**: rendert eine beliebige UBL-/CII-Rechnung mit dem offiziellen XRechnung-Visualisierer als lesbares HTML
+- **PDF-Export der angezeigten Rechnung**: die gerenderte Ansicht öffnet den Druckdialog des Browsers („Als PDF speichern“) mit aufbereitetem Print-Layout (A4, ohne Navigationsmenü, keine zerrissenen Zeilen) — funktioniert für alle Formate, komplett im Browser
 - **PDF-Viewer**: ZUGFeRD-/Factur-X-PDFs (PDF/A-3 mit eingebetteter XML-Beilage) hochladen — die Rechnungs-XML wird automatisch extrahiert; das PDF selbst lässt sich daneben in der Originalansicht ansehen
 - **Stapelprüfung**: beliebig viele XML- und ZUGFeRD-PDF-Dateien gleichzeitig prüfen (Drag & Drop), mit Zusammenfassung, Detailfehlern pro Datei und CSV-Prüfbericht
 
@@ -124,7 +125,7 @@ Erwartet: `XSD OK | Schematron OK` für beide Formate.
 ## Roadmap
 
 - Vollständige **PDF/A-3-Konformität** der erzeugten ZUGFeRD-PDFs (OutputIntent mit ICC-Profil, getaggte Inhalte) + veraPDF-Prüfung — die Anhangstruktur (AF/Names/AFRelationship/XMP) ist bereits standardkonform
-- PDF-Export der angezeigten Rechnung
+- Echter serverseitiger PDF-Export der angezeigten Rechnung als Dateidownload (statt Druckdialog), z. B. mit Puppeteer — der Browser-Export im Viewer ist bereits verfügbar
 
 ## Lizenz & Drittinhalte
 

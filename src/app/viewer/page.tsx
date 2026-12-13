@@ -9,6 +9,21 @@ interface PdfExtractResponse {
   attachments: Array<{ name: string; size: number; looksLikeXml: boolean }>;
 }
 
+/**
+ * Print-Stylesheet für den PDF-Export der gerenderten Rechnung: A4 mit
+ * schmalen Rändern, Navigationsmenü der Visualisierung ausblenden,
+ * Tabellenzeilen und Boxen nicht über Seitenumbrüche reißen.
+ */
+const PRINT_CSS = `
+  @media print {
+    @page { size: A4; margin: 12mm; }
+    html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+    .menue, .haftungausschluss, .noscript { display: none !important; }
+    .box, .boxtabelle, .boxzeile, tr { break-inside: avoid; page-break-inside: avoid; }
+    .box { box-shadow: none !important; }
+  }
+`;
+
 /** Datei → Base64 (chunked, kein Stack-Overflow bei großen Dateien). */
 function fileToBase64(file: File): Promise<string> {
   return file
@@ -34,6 +49,7 @@ export default function ViewerPage() {
   const [pdfName, setPdfName] = useState<string | null>(null);
   const [attachmentName, setAttachmentName] = useState<string | null>(null);
   const [tab, setTab] = useState<'render' | 'pdf'>('render');
+  const [printing, setPrinting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const pdfUrlRef = useRef<string | null>(null);
 
@@ -158,6 +174,59 @@ export default function ViewerPage() {
     }
   }
 
+  /**
+   * PDF-Export der angezeigten Rechnung: Das gerenderte HTML landet in einem
+   * versteckten Iframe, erhält ein Print-Stylesheet und öffnet den Druckdialog
+   * des Browsers — dort „Als PDF speichern“ wählen. Funktioniert für alle
+   * Formate (UBL, UBL-Gutschrift, CII) und läuft komplett im Browser.
+   */
+  function printInvoice() {
+    if (!html || printing) return;
+    setPrinting(true);
+    // Skripte der Visualisierung haben im Druck nichts zu suchen
+    const printable = html.replace(/<script[\s\S]*?<\/script>/gi, '');
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    Object.assign(iframe.style, {
+      position: 'fixed',
+      right: '0',
+      bottom: '0',
+      width: '0',
+      height: '0',
+      border: '0',
+      visibility: 'hidden',
+    } satisfies Partial<CSSStyleDeclaration>);
+    iframe.onload = () => {
+      const win = iframe.contentWindow;
+      const doc = win?.document;
+      if (!win || !doc) {
+        iframe.remove();
+        setPrinting(false);
+        return;
+      }
+      doc.title = `Rechnung ${guessNumber(xmlInput)}`;
+      const style = doc.createElement('style');
+      style.textContent = PRINT_CSS;
+      doc.head.appendChild(style);
+      // Iframe erst nach dem Druckdialog entfernen
+      win.addEventListener('afterprint', () => {
+        iframe.remove();
+        setPrinting(false);
+      });
+      // Fallback, falls afterprint nicht feuert (z. B. Abbruch des Dialogs)
+      setTimeout(() => {
+        if (iframe.isConnected) {
+          iframe.remove();
+          setPrinting(false);
+        }
+      }, 120_000);
+      win.focus();
+      win.print();
+    };
+    iframe.srcdoc = printable;
+    document.body.appendChild(iframe);
+  }
+
   async function post<T>(url: string, body: object): Promise<T> {
     const res = await fetch(url, {
       method: 'POST',
@@ -262,7 +331,7 @@ export default function ViewerPage() {
           </button>
         </div>
 
-        {/* Export: XML-Download + ZUGFeRD-PDF aus der aktuellen XML */}
+        {/* Export: XML-Download, PDF-Druck und ZUGFeRD-PDF aus der aktuellen XML */}
         <div className="grid grid-cols-2 gap-2">
           <button
             onClick={downloadXml}
@@ -273,22 +342,34 @@ export default function ViewerPage() {
             ⬇ XML herunterladen
           </button>
           <button
+            onClick={printInvoice}
+            disabled={!html || loading !== null || printing}
+            className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-700 transition hover:bg-sky-100 disabled:opacity-50 disabled:cursor-not-allowed"
+            title={
+              html
+                ? 'Die angezeigte Rechnung über den Druckdialog als PDF sichern („Als PDF speichern“) — für alle Formate (UBL + CII)'
+                : 'Erst eine Rechnung laden und rendern'
+            }
+          >
+            {printing ? 'Druckdialog offen …' : '🖨️ PDF exportieren'}
+          </button>
+          <button
             onClick={saveZugferdPdf}
             disabled={!xmlInput.trim() || loading !== null || !isCii}
-            className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="col-span-2 rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed"
             title={
               isCii
-                ? 'Rechnung als PDF mit dieser XML als eingebetteter Beilage erzeugen'
+                ? 'Rechnung als PDF/A-3-artiges PDF mit dieser XML als eingebetteter Beilage erzeugen (ZUGFeRD)'
                 : 'Nur für CII (ZUGFeRD/Factur-X/XRechnung-CII) verfügbar — UBL kann nicht als ZUGFeRD-PDF gespeichert werden'
             }
           >
-            {loading === 'pdf' ? 'PDF wird erzeugt …' : '📄 Als ZUGFeRD-PDF speichern'}
+            {loading === 'pdf' ? 'PDF wird erzeugt …' : '📎 Als ZUGFeRD-PDF speichern (XML eingebettet)'}
           </button>
         </div>
         {xmlInput.trim() && !isCii && (
           <p className="text-xs text-slate-400">
             Hinweis: „Als ZUGFeRD-PDF speichern“ benötigt eine CII-Rechnung (ZUGFeRD/Factur-X). UBL-XRechnungen
-            können so nicht eingebettet werden.
+            können über „PDF exportieren“ (Druckdialog) gedruckt werden.
           </p>
         )}
 
