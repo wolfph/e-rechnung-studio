@@ -47,8 +47,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">{children}</main>
         <footer className="border-t border-slate-200 bg-white py-4">
           <p className="mx-auto max-w-7xl px-4 text-center text-xs text-slate-400 sm:px-6">
-            XRechnung 3.0 (UBL 2.1 & CII) · ZUGFeRD-kompatibles CII · Validierung gegen EN 16931
-            XSD + offizielle KO-SIT Schematron-Regeln
+            XRechnung 3.0 (UBL 2.1 & CII) · ZUGFeRD-kompatibles CII · Zweistufige Validierung: EN 16931
+            (CEN) + offizielle KO-SIT-Regeln
           </p>
         </footer>
       </body>

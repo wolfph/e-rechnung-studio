@@ -1,6 +1,6 @@
-import type { Invoice } from '../model';
-import { computeTotals, lineNetAmount, type Totals } from '../model';
-import { XmlWriter, fmt2 } from '../xml-writer';
+import type { Invoice, Party, Totals } from '../model';
+import { computeTotals, lineNetAmount } from '../model';
+import { XmlWriter, fmt2, fmtQty } from '../xml-writer';
 import { XRECHNUNG_30_CUSTOMIZATION } from './ubl';
 import { EN16931_PROFILE } from './ubl';
 
@@ -77,37 +77,44 @@ export function generateCii(invoice: Invoice): string {
 
     w.open('ram:SpecifiedLineTradeAgreement');
     w.open('ram:NetPriceProductTradePrice');
-    w.el('ram:ChargeAmount', fmt2(line.unitPrice));
+    w.el('ram:ChargeAmount', fmtQty(line.unitPrice));
     w.close('ram:NetPriceProductTradePrice');
     w.close('ram:SpecifiedLineTradeAgreement');
 
     w.open('ram:SpecifiedLineTradeDelivery');
-    w.el('ram:BilledQuantity', fmt2(line.quantity), { unitCode: line.unitCode });
+    w.el('ram:BilledQuantity', fmtQty(line.quantity), { unitCode: line.unitCode });
     w.close('ram:SpecifiedLineTradeDelivery');
 
     w.open('ram:SpecifiedLineTradeSettlement');
     w.open('ram:ApplicableTradeTax');
+    // Reihenfolge laut D16B TradeTaxType: TypeCode → ExemptionReason →
+    // CategoryCode → ExemptionReasonCode → RateApplicablePercent
     w.el('ram:TypeCode', 'VAT');
+    if (line.vatExemptionReason) w.el('ram:ExemptionReason', line.vatExemptionReason);
     w.el('ram:CategoryCode', line.vatCategory);
-    w.el('ram:RateApplicablePercent', String(line.vatRate));
+    if (line.vatExemptionReasonCode) w.el('ram:ExemptionReasonCode', line.vatExemptionReasonCode);
+    // RateApplicablePercent bei Kategorie O weglassen (BR-O-05); im Breakdown bleibt der Satz
+    if (line.vatCategory !== 'O') w.el('ram:RateApplicablePercent', String(line.vatRate));
     w.close('ram:ApplicableTradeTax');
     // BG-20/BG-21: Nachlass/Zuschlag erbt den USt-Satz der Position;
     // laut XSD nach ApplicableTradeTax, vor der Zeilensumme
-    if (line.allowance?.amount) {
+    if (line.allowance && line.allowance.amount > 0) {
       w.open('ram:SpecifiedTradeAllowanceCharge');
       w.open('ram:ChargeIndicator');
       w.el('udt:Indicator', 'false');
       w.close('ram:ChargeIndicator');
       w.el('ram:ActualAmount', fmt2(line.allowance.amount), { currencyID: invoice.currency });
+      if (line.allowance.reasonCode) w.el('ram:ReasonCode', line.allowance.reasonCode);
       if (line.allowance.reason) w.el('ram:Reason', line.allowance.reason);
       w.close('ram:SpecifiedTradeAllowanceCharge');
     }
-    if (line.charge?.amount) {
+    if (line.charge && line.charge.amount > 0) {
       w.open('ram:SpecifiedTradeAllowanceCharge');
       w.open('ram:ChargeIndicator');
       w.el('udt:Indicator', 'true');
       w.close('ram:ChargeIndicator');
       w.el('ram:ActualAmount', fmt2(line.charge.amount), { currencyID: invoice.currency });
+      if (line.charge.reasonCode) w.el('ram:ReasonCode', line.charge.reasonCode);
       if (line.charge.reason) w.el('ram:Reason', line.charge.reason);
       w.close('ram:SpecifiedTradeAllowanceCharge');
     }
@@ -122,10 +129,22 @@ export function generateCii(invoice: Invoice): string {
   // BG-7 / BG-2 Kopfabschiedsvereinbarung
   w.open('ram:ApplicableHeaderTradeAgreement');
   w.el('ram:BuyerReference', invoice.buyerReference);
-  const tradeParty = (p: Invoice['seller']) => {
+  const tradeParty = (p: Party) => {
     w.el('ram:Name', p.name);
+
+    // BT-30/BT-47 Register-/Identifikationsnummer (BR-CO-26) und
+    // BT-28/BT-45 Handelsname — im selben SpecifiedLegalOrganization-Block
+    if (p.companyId?.trim() || (p.tradeName?.trim() && p.tradeName.trim() !== p.name.trim())) {
+      w.open('ram:SpecifiedLegalOrganization');
+      w.el('ram:ID', p.companyId);
+      if (p.tradeName?.trim() && p.tradeName.trim() !== p.name.trim()) {
+        w.el('ram:TradingBusinessName', p.tradeName);
+      }
+      w.close('ram:SpecifiedLegalOrganization');
+    }
     if (p.telephone || p.email) {
       w.open('ram:DefinedTradeContact');
+      // BT-41 Kontaktstelle — in CII auf DefinedTradeContact/PersonName abgebildet
       w.el('ram:PersonName', p.name);
       if (p.telephone) {
         w.open('ram:TelephoneUniversalCommunication');
@@ -155,6 +174,12 @@ export function generateCii(invoice: Invoice): string {
       w.el('ram:ID', p.vatId, { schemeID: 'VA' });
       w.close('ram:SpecifiedTaxRegistration');
     }
+    // BT-32/BT-50 Steuernummer (lokal, schemeID FC)
+    if (p.taxNumber?.trim()) {
+      w.open('ram:SpecifiedTaxRegistration');
+      w.el('ram:ID', p.taxNumber, { schemeID: 'FC' });
+      w.close('ram:SpecifiedTaxRegistration');
+    }
   };
   w.open('ram:SellerTradeParty');
   tradeParty(invoice.seller);
@@ -172,6 +197,16 @@ export function generateCii(invoice: Invoice): string {
 
   // BG-13 Lieferung (Mindestangabe)
   w.open('ram:ApplicableHeaderTradeDelivery');
+  // BT-80 Lieferland (Pflicht bei Kategorie K, BR-IC-12)
+  if (invoice.shipToCountryCode) {
+    w.open('ram:ShipToTradeParty');
+    w.open('ram:PostalTradeAddress');
+    if (invoice.shipToZip) w.el('ram:PostcodeCode', invoice.shipToZip);
+    if (invoice.shipToCity) w.el('ram:CityName', invoice.shipToCity);
+    w.el('ram:CountryID', invoice.shipToCountryCode);
+    w.close('ram:PostalTradeAddress');
+    w.close('ram:ShipToTradeParty');
+  }
   if (invoice.deliveryDate) {
     w.open('ram:ActualDeliverySupplyChainEvent');
     w.open('ram:OccurrenceDateTime');
@@ -215,10 +250,13 @@ export function generateCii(invoice: Invoice): string {
 function ciiTaxTotals(w: XmlWriter, totals: Totals) {
   for (const g of totals.taxBreakdown) {
     w.open('ram:ApplicableTradeTax');
+    // Reihenfolge laut D16B TradeTaxType
     w.el('ram:CalculatedAmount', fmt2(g.taxAmount));
     w.el('ram:TypeCode', 'VAT');
+    if (g.exemptionReason) w.el('ram:ExemptionReason', g.exemptionReason);
     w.el('ram:BasisAmount', fmt2(g.taxableAmount));
     w.el('ram:CategoryCode', g.category);
+    if (g.exemptionReasonCode) w.el('ram:ExemptionReasonCode', g.exemptionReasonCode);
     w.el('ram:RateApplicablePercent', String(g.rate));
     w.close('ram:ApplicableTradeTax');
   }

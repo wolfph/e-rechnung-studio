@@ -5,7 +5,7 @@ Webbasiertes Tool zum **Erstellen** und **Anzeigen** elektronischer Rechnungen:
 - **XRechnung 3.0** als UBL 2.1 (`Invoice` / `CreditNote`)
 - **ZUGFeRD-kompatibles CII** (`CrossIndustryInvoice`, EN 16931)
 - **ZUGFeRD-PDF erzeugen**: Rechnung als PDF mit eingebetteter CII-XML-Beilage (`factur-x.xml`, AFRelationship `/Data`, ZUGFeRD-XMP)
-- Konformitätsprüfung: **XML-Schema (XSD)** gegen UBL 2.1 / CII D16B und **Schematron** mit den offiziellen KO-SIT-Regeln (EN 16931 + XRechnung/PEPPOL)
+- Konformitätsprüfung: **XML-Schema (XSD)** gegen UBL 2.1 / CII D16B und **zweistufiges Schematron** wie der KoSIT-Validator: zuerst die EN-16931-Kernregeln (CEN: BR-xx, BR-CO-xx, BR-S-xx …), dann die offiziellen KO-SIT-Regeln (XRechnung-CIUS + PEPPOL). „Soll"-Regeln und Hinweise werden als Warnungen ausgewiesen und machen die Rechnung nicht ungültig
 - **Viewer**: rendert eine beliebige UBL-/CII-Rechnung mit dem offiziellen XRechnung-Visualisierer als lesbares HTML
 - **PDF-Viewer**: ZUGFeRD-/Factur-X-PDFs (PDF/A-3 mit eingebetteter XML-Beilage) hochladen — die Rechnungs-XML wird automatisch extrahiert; das PDF selbst lässt sich daneben in der Originalansicht ansehen
 - **Stapelprüfung**: beliebig viele XML- und ZUGFeRD-PDF-Dateien gleichzeitig prüfen (Drag & Drop), mit Zusammenfassung, Detailfehlern pro Datei und CSV-Prüfbericht
@@ -19,6 +19,9 @@ npm run dev        # http://localhost:3000
 ```
 
 - **`/`** — Formular mit Live-Berechnung der Beträge; erzeugt XML, validiert (XSD + Schematron) und zeigt eine Vorschau
+- **Steuerkategorien** S, Z, E, AE, K, G, O, L, M mit Zusatzpflichten-Prüfung im Modell: Befreiungsgrund (BT-120/121)
+  bei E/AE/K/G/O, USt-IdNr. des Käufers bei AE (BT-48), Lieferdatum + Lieferadresse bei K (BT-72/77/78/80),
+  keine USt-IdNr. bei O (BR-O-02); Mengen und Einzelpreise mit bis zu 4 Nachkommastellen
 - **Positionsnachlässe/-zuschläge** (BG-20/BG-21): je Position optional Betrag + Grund; fließen in BT-131 (Position),
   BT-106 (Summe) und die USt-Aufschlüsselung ein — in UBL, CII, PDF-Druck und Rückparser
 - **`/viewer`** — XML- oder PDF-Datei hochladen/einfügen → gerenderte Rechnung + Prüfbericht (+ PDF-Originalansicht)
@@ -58,7 +61,7 @@ Formular ───▶ /api/pdf ─▶ CII-Generator ─┬─ renderInvoicePdf (
 | UBL-Generator | `src/lib/generators/ubl.ts` |
 | CII-Generator (ZUGFeRD-XML) | `src/lib/generators/cii.ts` |
 | XSD-Validierung | `src/lib/validation/xsd.ts` |
-| Schematron-Validierung | `src/lib/validation/schematron.ts` |
+| Schematron-Validierung (zweistufig) | `src/lib/validation/schematron.ts` |
 | Viewer-Pipeline | `src/lib/viewer/render.ts` |
 | PDF-XML-Extraktion | `src/lib/pdf/extract.ts` |
 | CII-Rückparsen (XML → Modell) | `src/lib/parse/cii-parse.ts` |
@@ -84,6 +87,7 @@ Erwartet: `XSD OK | Schematron OK` für beide Formate.
 
 1. Neues Bundle von <https://xeinkauf.de/xrechnung/versionen-und-bundles/> laden
 2. `vendor/schematron/*.xsl` durch die vorkompilierten Schematron-Stylesheets ersetzen
+   (EN-16931-Kernregeln: [ConnectingEurope/eInvoicing-EN16931](https://github.com/ConnectingEurope/eInvoicing-EN16931), XRechnung: KO-SIT)
 3. `vendor/xsl` durch die aktuelle Visualisierung ersetzen (aus dem `xrechnung-visualization`-Repo)
 4. `npm run sef` (kompiliert alle XSLTs mit `xslt3` zu relocatable-SEFs) und `CustomizationID` in
    `src/lib/generators/ubl.ts` / `cii.ts` anpassen
@@ -108,4 +112,5 @@ Eigener Code: MIT (siehe [LICENSE](LICENSE)). Enthaltene Standardisierungs-Asset
 öffentlichen offiziellen Quellen und unterliegen deren Bedingungen:
 
 - **Schematron/XSD-Referenzen & offizielle XSLT-Visualisierung**: [XRechnung-Leitfaden / xeinkauf.de](https://xeinkauf.de/) (KO-SIT-Bundle) bzw. [xrechnung-visualization](https://github.com/itplr-kosit/xrechnung-visualization)
+- **EN-16931-Schematron-Kernregeln** (`vendor/schematron/EN16931-*.xslt`): [ConnectingEurope/eInvoicing-EN16931](https://github.com/ConnectingEurope/eInvoicing-EN16931) (Europäische Kommission)
 - **ZUGFeRD-/Factur-X-Test-PDFs** (nur für lokale Tests, nicht im Repo): [mustangproject](https://github.com/ZUGFeRD/mustangproject)

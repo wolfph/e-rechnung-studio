@@ -151,6 +151,19 @@ export default function CreatePage() {
             <Field label="Liefer-/Leistungsdatum" path="deliveryDate" errors={errors}>
               <input type="date" className={inputCls} value={invoice.deliveryDate ?? ''} onChange={(e) => set('deliveryDate', e.target.value)} />
             </Field>
+            <Field label="Lieferland" path="shipToCountryCode" errors={errors} hint="BT-80 · Pflicht bei Kategorie K">
+              <input className={inputCls} maxLength={2} placeholder="z. B. DE" value={invoice.shipToCountryCode ?? ''} onChange={(e) => set('shipToCountryCode', e.target.value.toUpperCase() || undefined)} />
+            </Field>
+            {(invoice.shipToCountryCode) && (
+              <>
+                <Field label="Liefer-PLZ" path="shipToZip" errors={errors} hint="BT-78">
+                  <input className={inputCls} value={invoice.shipToZip ?? ''} onChange={(e) => set('shipToZip', e.target.value || undefined)} />
+                </Field>
+                <Field label="Lieferort" path="shipToCity" errors={errors} hint="BT-77">
+                  <input className={inputCls} value={invoice.shipToCity ?? ''} onChange={(e) => set('shipToCity', e.target.value || undefined)} />
+                </Field>
+              </>
+            )}
             <Field label="Zielformat" path="format" errors={errors}>
               <select className={inputCls} value={invoice.format} onChange={(e) => set('format', e.target.value as Invoice['format'])}>
                 <option value="ubl-xrechnung">XRechnung 3.0 (UBL)</option>
@@ -250,7 +263,7 @@ export default function CreatePage() {
                     </div>
                     <div className="sm:col-span-2">
                       <Field label="Menge" path={`lines.${idx}.quantity`} errors={errors} required>
-                        <input type="number" step="0.01" min="0" className={inputCls} value={line.quantity} onChange={(e) => setLine({ quantity: Number(e.target.value) })} />
+                        <input type="number" step="0.0001" min="0" className={inputCls} value={line.quantity} onChange={(e) => setLine({ quantity: Number(e.target.value) })} />
                       </Field>
                     </div>
                     <div className="sm:col-span-2">
@@ -264,7 +277,7 @@ export default function CreatePage() {
                     </div>
                     <div className="sm:col-span-2">
                       <Field label="Einzelpreis" path={`lines.${idx}.unitPrice`} errors={errors} required>
-                        <input type="number" step="0.01" min="0" className={inputCls} value={line.unitPrice} onChange={(e) => setLine({ unitPrice: Number(e.target.value) })} />
+                        <input type="number" step="0.0001" min="0" className={inputCls} value={line.unitPrice} onChange={(e) => setLine({ unitPrice: Number(e.target.value) })} />
                       </Field>
                     </div>
                     <div className="sm:col-span-1 flex items-end">
@@ -288,18 +301,75 @@ export default function CreatePage() {
                           <select className={inputCls} value={line.vatRate} onChange={(e) => setLine({ vatRate: Number(e.target.value) })}>
                             <option value="19">19 %</option>
                             <option value="7">7 %</option>
-                            <option value="0">0 % (z. B. Z/E/K)</option>
+                            <option value="0">0 %</option>
                           </select>
-                          <select className={inputCls} value={line.vatCategory} onChange={(e) => setLine({ vatCategory: e.target.value as Invoice['lines'][number]['vatCategory'], ...(e.target.value !== 'S' && (e.target.value !== 'AE') ? { vatRate: 0 } : line.vatRate === 0 ? { vatRate: 19 } : {}) })}>
+                          <select
+                            className={inputCls}
+                            value={line.vatCategory}
+                            onChange={(e) => {
+                              const cat = e.target.value as Invoice['lines'][number]['vatCategory'];
+                              // Nur S/L/M haben einen positiven Satz — alle anderen
+                              // Kategorien (Z, E, AE, K, G, O) verlangen den Satz 0
+                              setLine({
+                                vatCategory: cat,
+                                ...(cat === 'S' || cat === 'L' || cat === 'M'
+                                  ? line.vatRate === 0
+                                    ? { vatRate: 19 }
+                                    : {}
+                                  : { vatRate: 0 }),
+                              });
+                            }}
+                          >
                             <option value="S">S (Normalsatz)</option>
                             <option value="AE">AE (Reverse Charge)</option>
                             <option value="Z">Z (Nullsatz)</option>
                             <option value="E">E (befreit)</option>
                             <option value="K">K (innergem.)</option>
+                            <option value="G">G (Export)</option>
+                            <option value="O">O (nicht steuerbar)</option>
                           </select>
                         </div>
                       </Field>
                     </div>
+                    {['E', 'AE', 'K', 'G', 'O'].includes(line.vatCategory) && (
+                      <>
+                        <div className="sm:col-span-4">
+                          <Field
+                            label="Befreiungsgrund"
+                            path={`lines.${idx}.vatExemptionReason`}
+                            errors={errors}
+                            hint="BT-121"
+                            required
+                          >
+                            <input
+                              className={inputCls}
+                              placeholder="z. B. Steuerschuldnerschaft des Leistungsempfängers"
+                              value={line.vatExemptionReason ?? ''}
+                              onChange={(e) =>
+                                setLine({ vatExemptionReason: e.target.value || undefined })
+                              }
+                            />
+                          </Field>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <Field
+                            label="Befreiungscode"
+                            path={`lines.${idx}.vatExemptionReasonCode`}
+                            errors={errors}
+                            hint="BT-120"
+                          >
+                            <input
+                              className={inputCls}
+                              placeholder="optional, z. B. VATEX"
+                              value={line.vatExemptionReasonCode ?? ''}
+                              onChange={(e) =>
+                                setLine({ vatExemptionReasonCode: e.target.value || undefined })
+                              }
+                            />
+                          </Field>
+                        </div>
+                      </>
+                    )}
                     {/* BG-20/BG-21: Positionsnachlass und -zuschlag */}
                     <div className="sm:col-span-2">
                       <Field label="Nachlass (netto)" path={`lines.${idx}.allowance.amount`} errors={errors}>
@@ -551,8 +621,18 @@ function PartyCard({
       </h2>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <Field label="Name" path={`${prefix}.name`} errors={errors} required>
+          <Field label="Name" path={`${prefix}.name`} errors={errors} required hint="BT-27/44">
             <input className={inputCls} value={party.name} onChange={(e) => set({ name: e.target.value })} />
+          </Field>
+        </div>
+        <div className="sm:col-span-2">
+          <Field label="Handelsname (optional)" path={`${prefix}.tradeName`} errors={errors} hint="BT-28/45">
+            <input
+              className={inputCls}
+              placeholder="falls abweichend vom Namen"
+              value={party.tradeName ?? ''}
+              onChange={(e) => set({ tradeName: e.target.value || undefined })}
+            />
           </Field>
         </div>
         <div className="sm:col-span-2">
@@ -569,8 +649,14 @@ function PartyCard({
         <Field label="Land" path={`${prefix}.countryCode`} errors={errors} required>
           <input className={inputCls} maxLength={2} value={party.countryCode} onChange={(e) => set({ countryCode: e.target.value.toUpperCase() })} />
         </Field>
-        <Field label="USt-IdNr." path={`${prefix}.vatId`} errors={errors}>
+        <Field label="USt-IdNr." path={`${prefix}.vatId`} errors={errors} hint="BT-31/48">
           <input className={inputCls} value={party.vatId ?? ''} onChange={(e) => set({ vatId: e.target.value })} />
+        </Field>
+        <Field label="Steuernummer" path={`${prefix}.taxNumber`} errors={errors} hint="BT-32/50">
+          <input className={inputCls} value={party.taxNumber ?? ''} onChange={(e) => set({ taxNumber: e.target.value || undefined })} />
+        </Field>
+        <Field label="Register-/Firmennummer" path={`${prefix}.companyId`} errors={errors} hint="BT-30/47">
+          <input className={inputCls} value={party.companyId ?? ''} onChange={(e) => set({ companyId: e.target.value || undefined })} />
         </Field>
         {withContact ? (
           <>

@@ -12,6 +12,17 @@ export function fmt2(n: number): string {
   return n.toFixed(2);
 }
 
+/**
+ * Menge und Einzelpreis: bis zu 4 Nachkommastellen, mindestens 2,
+ * überflüssige Nullen werden entfernt (0.0125 → „0.0125", 8 → „8.00").
+ * Verhindert PEPPOL-EN16931-R120 (Positionssumme ≠ Menge × Preis).
+ */
+export function fmtQty(n: number): string {
+  const fixed = n.toFixed(4).replace(/(\.\d\d[1-9]?[1-9]?)0+$/, '$1');
+  // garantiert mind. 2 Nachkommastellen behalten
+  return fixed;
+}
+
 export class XmlWriter {
   private parts: string[] = [];
   private depth = 0;

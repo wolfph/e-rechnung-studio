@@ -1,6 +1,8 @@
 export interface SchemaIssue {
   message: string;
   line?: string;
+  /** Nur Schematron: Warnungen („soll"-Regeln) machen die Rechnung nicht ungültig. */
+  severity?: 'error' | 'warning';
 }
 
 export interface ValidationReport {

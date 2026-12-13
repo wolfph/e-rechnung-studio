@@ -5,8 +5,10 @@ import { z } from 'zod';
 /* ------------------------------------------------------------------ */
 
 export const partySchema = z.object({
-  /** BT-27/BT-44 Name */
+  /** BT-27/BT-44 Name (juristischer Name) */
   name: z.string().min(1, 'Pflichtfeld'),
+  /** BT-28/BT-45 Handelsname, falls abweichend vom juristischen Namen */
+  tradeName: z.string().optional(),
   /** BT-35/BT-50 Straße */
   street: z.string().min(1, 'Pflichtfeld'),
   /** BT-38/BT-54 PLZ */
@@ -22,6 +24,8 @@ export const partySchema = z.object({
   vatId: z.string().min(1).optional(),
   /** BT-32/BT-50 Steuernummer (nur UBL/CII lokal) */
   taxNumber: z.string().optional(),
+  /** BT-30/BT-47 Register-/Identifikationsnummer (PartyLegalEntity/CompanyID) */
+  companyId: z.string().optional(),
   /** BT-34/BT-49 ElectronicAddress, z. B. E-Mail */
   electronicAddress: z.string().optional(),
   /** BG-6 Telefon (Verkäufer) */
@@ -43,37 +47,95 @@ export const unitCodes = ['C62', 'HUR', 'DAY', 'KGM', 'LTR', 'MTR', 'MON', 'PCE'
  * Positionsnachlass (BG-20, BT-136/139) oder Positionszuschlag (BG-21, BT-141/144).
  * Wird mit dem USt-Satz der Position verchnet.
  */
-export const lineAdjustmentSchema = z.object({
-  /** Betrag netto (BT-136 / BT-141) */
-  amount: z.number(),
-  /** Grund als Freitext (BT-139 / BT-144), optional */
-  reason: z.string().optional(),
-});
+export const lineAdjustmentSchema = z
+  .object({
+    /** Betrag netto (BT-136 / BT-141), nie negativ */
+    amount: z
+      .number()
+      .min(0, 'Betrag darf nicht negativ sein (Nachlass/Zuschlag über den Typ unterscheiden)'),
+    /** Grund als Freitext (BT-139 / BT-144) */
+    reason: z.string().optional(),
+    /** Grund als Code (BT-139 / BT-144, UNTDID 5189) */
+    reasonCode: z.string().optional(),
+  })
+  .refine((a) => a.amount <= 0 || !!(a.reason?.trim() || a.reasonCode?.trim()), {
+    message: 'Begründung (Text oder Code) ist Pflicht, sobald ein Betrag gesetzt ist',
+    path: ['reason'],
+  });
 
 export type LineAdjustment = z.infer<typeof lineAdjustmentSchema>;
 
-export const lineItemSchema = z.object({
-  /** BT-154 Positionsnummer */
-  lineId: z.string().default(''),
-  /** BT-153 Bezeichnung */
-  name: z.string().min(1, 'Pflichtfeld'),
-  /** BT-154 Beschreibung */
-  description: z.string().optional(),
-  /** BT-129/BT-130 Menge */
-  quantity: z.number(),
-  /** BT-130 Einheit */
-  unitCode: z.enum(unitCodes).default('C62'),
-  /** BT-146 Einzelpreis (nett) */
-  unitPrice: z.number(),
-  /** BG-20 Positionsnachlass (wird von Menge × Einzelpreis abgezogen) */
-  allowance: lineAdjustmentSchema.optional(),
-  /** BG-21 Positionszuschlag (wird auf Menge × Einzelpreis aufgeschlagen) */
-  charge: lineAdjustmentSchema.optional(),
-  /** BT-151/BT-102 USt-Kategorie (UN/ECE 5305) */
-  vatCategory: z.enum(['S', 'Z', 'E', 'AE', 'K', 'G', 'O', 'L', 'M']).default('S'),
-  /** BT-152/BT-119 USt-Satz in % */
-  vatRate: z.number().min(0).max(100).default(19),
-});
+/** Bis zu 4 Nachkommastellen (EN 16931), mehr schlägt die Rundungsregeln. */
+const max4Decimals = (label: string) =>
+  z
+    .number()
+    .refine((v) => Math.abs(v * 10000 - Math.round(v * 10000)) < 1e-6, {
+      message: `${label}: maximal 4 Nachkommastellen`,
+    });
+
+export const lineItemSchema = z
+  .object({
+    /** BT-154 Positionsnummer */
+    lineId: z.string().default(''),
+    /** BT-153 Bezeichnung */
+    name: z.string().min(1, 'Pflichtfeld'),
+    /** BT-154 Beschreibung */
+    description: z.string().optional(),
+    /** BT-129/BT-130 Menge */
+    quantity: max4Decimals('Menge'),
+    /** BT-130 Einheit */
+    unitCode: z.enum(unitCodes).default('C62'),
+    /** BT-146 Einzelpreis (nett) */
+    unitPrice: max4Decimals('Einzelpreis'),
+    /** BG-20 Positionsnachlass (wird von Menge × Einzelpreis abgezogen) */
+    allowance: lineAdjustmentSchema.optional(),
+    /** BG-21 Positionszuschlag (wird auf Menge × Einzelpreis aufgeschlagen) */
+    charge: lineAdjustmentSchema.optional(),
+    /** BT-151/BT-102 USt-Kategorie (UN/ECE 5305) */
+    vatCategory: z.enum(['S', 'Z', 'E', 'AE', 'K', 'G', 'O', 'L', 'M']).default('S'),
+    /** BT-152/BT-119 USt-Satz in % */
+    vatRate: z.number().min(0).max(100).default(19),
+    /** BT-121/BT-123 Befreiungsgrund (Text) — Pflicht bei E, AE, K, G, O */
+    vatExemptionReason: z.string().optional(),
+    /** BT-120/BT-122 Befreiungsgrund (Code) — Pflicht bei E, AE, K, G, O */
+    vatExemptionReasonCode: z.string().optional(),
+  })
+  .superRefine((line, ctx) => {
+    const cat = line.vatCategory;
+    const rate = line.vatRate;
+    const hasExemption = !!(
+      line.vatExemptionReason?.trim() || line.vatExemptionReasonCode?.trim()
+    );
+
+    if ((cat === 'S' || cat === 'L' || cat === 'M') && rate <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['vatRate'],
+        message: `Kategorie ${cat} erfordert einen Steuersatz größer 0`,
+      });
+    }
+    if (cat === 'Z' && rate !== 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['vatRate'],
+        message: 'Kategorie Z (Nullsteuersatz) erfordert den Satz 0',
+      });
+    }
+    if ((cat === 'E' || cat === 'AE' || cat === 'K' || cat === 'G' || cat === 'O') && rate !== 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['vatRate'],
+        message: `Kategorie ${cat} erfordert den Satz 0`,
+      });
+    }
+    if ((cat === 'E' || cat === 'AE' || cat === 'K' || cat === 'G' || cat === 'O') && !hasExemption) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['vatExemptionReason'],
+        message: `Kategorie ${cat} erfordert einen Befreiungsgrund (Text oder Code)`,
+      });
+    }
+  });
 
 export type LineItem = z.infer<typeof lineItemSchema>;
 
@@ -89,41 +151,110 @@ export function lineNetAmount(line: LineItem): number {
 
 export const invoiceTypeCodes = ['380', '381', '384', '386'] as const;
 
-export const invoiceSchema = z.object({
-  /** BT-1 Rechnungsnummer */
-  number: z.string().min(1, 'Pflichtfeld'),
-  /** BT-2 Rechnungsdatum YYYY-MM-DD */
-  issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Datum im Format YYYY-MM-DD'),
-  /** BT-3 Rechungsart 380 Rechnung, 381 Gutschrift … */
-  typeCode: z.enum(invoiceTypeCodes).default('380'),
-  /** BT-5 Währung (ISO 4217) */
-  currency: z.string().length(3).default('EUR'),
-  /** BT-10 Leitweg-ID (XRechnung BR-DE-21, Pflicht) */
-  buyerReference: z.string().min(1, 'Pflichtfeld (Leitweg-ID)'),
-  /** BT-13 Bestellreferenz */
-  orderReference: z.string().optional(),
-  /** BT-22 Rechnungstext */
-  note: z.string().optional(),
-  /** BT-20 Zahlungsbedingungen (Text) */
-  paymentTerms: z.string().optional(),
-  /** BT-9 Fälligkeitsdatum */
-  dueDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
-  /** BT-72 Liefer-/Leistungsdatum */
-  deliveryDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
-  /** BT-84 IBAN des Zahlungsziels */
-  iban: z.string().optional(),
-  /** Ziel­format der XML */
-  format: z.enum(['ubl-xrechnung', 'cii-zugferd']).default('ubl-xrechnung'),
-  seller: partySchema,
-  buyer: partySchema,
-  lines: z.array(lineItemSchema).min(1, 'Mindestens eine Rechnungsposition'),
-});
+export const invoiceSchema = z
+  .object({
+    /** BT-1 Rechnungsnummer */
+    number: z.string().min(1, 'Pflichtfeld'),
+    /** BT-2 Rechnungsdatum YYYY-MM-DD */
+    issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Datum im Format YYYY-MM-DD'),
+    /** BT-3 Rechungsart 380 Rechnung, 381 Gutschrift … */
+    typeCode: z.enum(invoiceTypeCodes).default('380'),
+    /** BT-5 Währung (ISO 4217) */
+    currency: z.string().length(3).default('EUR'),
+    /** BT-10 Leitweg-ID (XRechnung BR-DE-21, Pflicht) */
+    buyerReference: z.string().min(1, 'Pflichtfeld (Leitweg-ID)'),
+    /** BT-13 Bestellreferenz */
+    orderReference: z.string().optional(),
+    /** BT-22 Rechnungstext */
+    note: z.string().optional(),
+    /** BT-20 Zahlungsbedingungen (Text) */
+    paymentTerms: z.string().optional(),
+    /** BT-9 Fälligkeitsdatum */
+    dueDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    /** BT-72 Liefer-/Leistungsdatum */
+    deliveryDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    /** BT-80 Lieferland (Pflicht bei Kategorie K, BR-IC-12) */
+    shipToCountryCode: z.string().length(2, 'ISO-Code, z. B. BE').optional(),
+    /** BT-78 Liefer-PLZ (Pflicht, wenn die Lieferadresse übermittelt wird, BR-DE-11) */
+    shipToZip: z.string().optional(),
+    /** BT-77 Lieferort (Pflicht, wenn die Lieferadresse übermittelt wird, BR-DE-10) */
+    shipToCity: z.string().optional(),
+    /** BT-84 IBAN des Zahlungsziels */
+    iban: z.string().optional(),
+    /** Ziel­format der XML */
+    format: z.enum(['ubl-xrechnung', 'cii-zugferd']).default('ubl-xrechnung'),
+    seller: partySchema,
+    buyer: partySchema,
+    lines: z.array(lineItemSchema).min(1, 'Mindestens eine Rechnungsposition'),
+  })
+  .superRefine((inv, ctx) => {
+    const hasCategoryO = inv.lines.some((l) => l.vatCategory === 'O');
+    // Umkehrung der Steuerschuldnerschaft (AE): USt-IdNr. des Käufers (BT-48) ist Pflicht
+    for (const line of inv.lines) {
+      if (line.vatCategory === 'AE' && !inv.buyer.vatId?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['buyer', 'vatId'],
+          message:
+            'Kategorie AE (Steuerschuldnerschaft des Leistungsempfängers) erfordert die USt-IdNr. des Käufers (BT-48)',
+        });
+      }
+      // Innergemeinschaftliche Lieferung (K): Lieferdatum (BT-72) und
+      // Lieferland (BT-80, BR-IC-12) sind Pflicht
+      if (line.vatCategory === 'K') {
+        if (!inv.deliveryDate) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['deliveryDate'],
+            message:
+              'Kategorie K (innergemeinschaftliche Lieferung) erfordert ein Lieferdatum (BT-72)',
+          });
+        }
+        if (!inv.shipToCountryCode?.trim()) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['shipToCountryCode'],
+            message:
+              'Kategorie K (innergemeinschaftliche Lieferung) erfordert ein Lieferland (BT-80)',
+          });
+        }
+        if (!inv.shipToZip?.trim() || !inv.shipToCity?.trim()) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['shipToCity'],
+            message:
+              'Bei übermittelter Lieferadresse sind PLZ (BT-78) und Ort (BT-77) Pflicht (BR-DE-10/11)',
+          });
+        }
+      }
+    }
+    // Nicht steuerbare Umsätze (O): keine USt-IdNr. von Verkäufer oder Käufer
+    // (BR-O-02: BT-31/BT-63/BT-48 dürfen nicht vorhanden sein)
+    if (hasCategoryO) {
+      if (inv.seller.vatId?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['seller', 'vatId'],
+          message:
+            'Kategorie O (nicht steuerbarer Umsatz) darf keine USt-IdNr. des Verkäufers enthalten (BR-O-02)',
+        });
+      }
+      if (inv.buyer.vatId?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['buyer', 'vatId'],
+          message:
+            'Kategorie O (nicht steuerbarer Umsatz) darf keine USt-IdNr. des Käufers enthalten (BR-O-02)',
+        });
+      }
+    }
+  });
 
 export type Invoice = z.infer<typeof invoiceSchema>;
 
@@ -142,7 +273,14 @@ export interface Totals {
   taxTotal: number; // BT-110
   grandTotal: number; // BT-112 TaxInclusive
   payableAmount: number; // BT-115
-  taxBreakdown: { category: string; rate: number; taxableAmount: number; taxAmount: number }[];
+  taxBreakdown: {
+    category: string;
+    rate: number;
+    taxableAmount: number;
+    taxAmount: number;
+    exemptionReason?: string;
+    exemptionReasonCode?: string;
+  }[];
 }
 
 export function computeTotals(invoice: Invoice): Totals {
@@ -151,14 +289,36 @@ export function computeTotals(invoice: Invoice): Totals {
     invoice.lines.reduce((s, l) => s + lineNetAmount(l), 0)
   );
 
-  const grouped = new Map<string, { category: string; rate: number; taxableAmount: number }>();
+  const grouped = new Map<
+    string,
+    {
+      category: string;
+      rate: number;
+      taxableAmount: number;
+      exemptionReason?: string;
+      exemptionReasonCode?: string;
+    }
+  >();
   for (const line of invoice.lines) {
     // Nachlass/Zuschlag erbt den USt-Satz der Position
     const base = lineNetAmount(line);
     const key = `${line.vatCategory}@${line.vatRate}`;
     const entry = grouped.get(key);
-    if (entry) entry.taxableAmount = round2(entry.taxableAmount + base);
-    else grouped.set(key, { category: line.vatCategory, rate: line.vatRate, taxableAmount: base });
+    if (entry) {
+      entry.taxableAmount = round2(entry.taxableAmount + base);
+      if (!entry.exemptionReason && line.vatExemptionReason)
+        entry.exemptionReason = line.vatExemptionReason;
+      if (!entry.exemptionReasonCode && line.vatExemptionReasonCode)
+        entry.exemptionReasonCode = line.vatExemptionReasonCode;
+    } else {
+      grouped.set(key, {
+        category: line.vatCategory,
+        rate: line.vatRate,
+        taxableAmount: base,
+        exemptionReason: line.vatExemptionReason,
+        exemptionReasonCode: line.vatExemptionReasonCode,
+      });
+    }
   }
 
   const taxBreakdown = [...grouped.values()].map((g) => ({
@@ -166,6 +326,8 @@ export function computeTotals(invoice: Invoice): Totals {
     rate: g.rate,
     taxableAmount: g.taxableAmount,
     taxAmount: round2((g.taxableAmount * g.rate) / 100),
+    exemptionReason: g.exemptionReason,
+    exemptionReasonCode: g.exemptionReasonCode,
   }));
   taxBreakdown.sort((a, b) => b.rate - a.rate);
 

@@ -1,8 +1,14 @@
 'use client';
 
-import type { ValidationReport } from '@/lib/validation-types';
+import type { SchemaIssue, ValidationReport } from '@/lib/validation-types';
 
 export default function ValidationPanel({ report }: { report: ValidationReport }) {
+  const errors = [
+    ...report.xsdIssues.filter((i) => i.severity !== 'warning'),
+    ...report.schematronIssues.filter((i) => i.severity !== 'warning'),
+  ];
+  const warnings = report.schematronIssues.filter((i) => i.severity === 'warning');
+
   return (
     <section
       className={`rounded-xl border p-5 shadow-sm ${
@@ -22,22 +28,39 @@ export default function ValidationPanel({ report }: { report: ValidationReport }
         </h2>
       </div>
       <ul className="space-y-1 text-sm">
-        <Check label="XML-Schema (XSD)" ok={report.xsdValid} count={report.xsdIssues.length} />
-        <Check label="Schematron (EN 16931 + XRechnung)" ok={report.schematronValid} count={report.schematronIssues.length} />
+        <Check
+          label="XML-Schema (XSD)"
+          ok={report.xsdValid}
+          count={report.xsdIssues.length}
+        />
+        <Check
+          label="Schematron: EN 16931-Kernregeln + XRechnung"
+          ok={report.schematronValid}
+          count={report.schematronIssues.filter((i) => i.severity !== 'warning').length}
+        />
       </ul>
-      {(report.xsdIssues.length > 0 || report.schematronIssues.length > 0) && (
+      {errors.length > 0 && (
         <ul className="mt-3 max-h-56 space-y-1.5 overflow-y-auto rounded-lg bg-white p-3 text-xs text-red-700">
-          {report.xsdIssues.map((i, n) => (
-            <li key={`x${n}`} className="leading-snug">
-              <span className="font-semibold">XSD{i.line ? ` (Zeile ${i.line})` : ''}:</span> {i.message}
-            </li>
-          ))}
-          {report.schematronIssues.map((i, n) => (
-            <li key={`s${n}`} className="leading-snug">
+          {errors.map((i: SchemaIssue, n) => (
+            <li key={`e${n}`} className="leading-snug">
               {i.message}
             </li>
           ))}
         </ul>
+      )}
+      {warnings.length > 0 && (
+        <div className="mt-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-amber-600">
+            Warnungen ({warnings.length}) — Rechnung bleibt gültig
+          </p>
+          <ul className="mt-1.5 max-h-56 space-y-1.5 overflow-y-auto rounded-lg bg-white p-3 text-xs text-amber-700">
+            {warnings.map((i: SchemaIssue, n) => (
+              <li key={`w${n}`} className="leading-snug">
+                {i.message}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   );

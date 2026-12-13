@@ -72,6 +72,7 @@ function parseParty(tradeParty: Any | undefined): Party {
   const address = tradeParty?.['PostalTradeAddress'] as Any | undefined;
   const taxRegistrations = asArray(tradeParty?.['SpecifiedTaxRegistration']);
   const vatReg = taxRegistrations.find((t) => str(t, 'ID', '@_schemeID') === 'VA');
+  const fcReg = taxRegistrations.find((t) => str(t, 'ID', '@_schemeID') === 'FC');
   const contacts = asArray(tradeParty?.['DefinedTradeContact']);
   const contact = contacts[0];
   return {
@@ -81,7 +82,7 @@ function parseParty(tradeParty: Any | undefined): Party {
     city: str(address, 'CityName') || '-',
     countryCode: str(address, 'CountryID') || 'DE',
     vatId: str(vatReg, 'ID') || undefined,
-    taxNumber: undefined,
+    taxNumber: str(fcReg, 'ID') || undefined,
     electronicAddress: str(tradeParty, 'URIUniversalCommunication', 'URIID') || undefined,
     telephone: str(contact, 'TelephoneUniversalCommunication', 'CompleteNumber') || undefined,
     email: str(contact, 'EmailURIUniversalCommunication', 'URIID') || undefined,
@@ -102,18 +103,23 @@ function parseLineItem(line: Any): LineItem {
   // BG-20/BG-21: mehrere Nachlässe/Zuschläge zu je einem Betrag sammeln
   let allowanceAmount = 0;
   let allowanceReason: string | undefined;
+  let allowanceReasonCode: string | undefined;
   let chargeAmount = 0;
   let chargeReason: string | undefined;
+  let chargeReasonCode: string | undefined;
   for (const ac of asArray(settlement?.['SpecifiedTradeAllowanceCharge'])) {
     const isCharge = str(ac, 'ChargeIndicator', 'Indicator').toLowerCase() === 'true';
     const amount = num(ac, 'ActualAmount');
     const reason = str(ac, 'Reason') || undefined;
+    const reasonCode = str(ac, 'ReasonCode') || undefined;
     if (isCharge) {
       chargeAmount += amount;
       chargeReason = chargeReason ?? reason;
+      chargeReasonCode = chargeReasonCode ?? reasonCode;
     } else {
       allowanceAmount += amount;
       allowanceReason = allowanceReason ?? reason;
+      allowanceReasonCode = allowanceReasonCode ?? reasonCode;
     }
   }
 
@@ -130,10 +136,18 @@ function parseLineItem(line: Any): LineItem {
     quantity: num(delivery, 'BilledQuantity'),
     unitCode: (str(delivery, 'BilledQuantity', '@_unitCode') || 'C62') as LineItem['unitCode'],
     unitPrice,
-    allowance: allowanceAmount > 0 ? { amount: round2(allowanceAmount), reason: allowanceReason } : undefined,
-    charge: chargeAmount > 0 ? { amount: round2(chargeAmount), reason: chargeReason } : undefined,
+    allowance:
+      allowanceAmount > 0
+        ? { amount: round2(allowanceAmount), reason: allowanceReason, reasonCode: allowanceReasonCode }
+        : undefined,
+    charge:
+      chargeAmount > 0
+        ? { amount: round2(chargeAmount), reason: chargeReason, reasonCode: chargeReasonCode }
+        : undefined,
     vatCategory: (str(tax, 'CategoryCode') || 'S') as LineItem['vatCategory'],
     vatRate: num(tax, 'RateApplicablePercent'),
+    vatExemptionReason: str(tax, 'ExemptionReason') || undefined,
+    vatExemptionReasonCode: str(tax, 'ExemptionReasonCode') || undefined,
   };
 }
 

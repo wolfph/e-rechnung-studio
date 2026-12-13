@@ -4,9 +4,14 @@ import path from 'path';
 
 export type InvoiceFormat = 'ubl' | 'cii';
 
+/** Konkretes Hauptschema, gegen das geprüft wird. */
+export type XsdSchema = 'ubl-invoice' | 'ubl-creditnote' | 'cii';
+
 export interface SchemaIssue {
   message: string;
   line?: string;
+  /** Nur Schematron: Warnungen („soll"-Regeln) machen die Rechnung nicht ungültig. */
+  severity?: 'error' | 'warning';
 }
 
 /* ------------------------------------------------------------------ */
@@ -37,18 +42,22 @@ interface SchemaSet {
   preload: { fileName: string; contents: string }[];
 }
 
-let cache: Record<InvoiceFormat, SchemaSet> | null = null;
+let cache: Record<XsdSchema, SchemaSet> | null = null;
 
-function loadSchemas(): Record<InvoiceFormat, SchemaSet> {
+function loadSchemas(): Record<XsdSchema, SchemaSet> {
   if (cache) return cache;
 
   const ublFiles = walk(path.join(schemaRoot(), 'ubl'));
-  const ublMainFile = ublFiles.find((f) => f.fileName === 'maindoc/UBL-Invoice-2.1.xsd');
-  if (!ublMainFile) throw new Error('UBL-Invoice-2.1.xsd nicht gefunden');
+  const ublInvoiceFile = ublFiles.find((f) => f.fileName === 'maindoc/UBL-Invoice-2.1.xsd');
+  if (!ublInvoiceFile) throw new Error('UBL-Invoice-2.1.xsd nicht gefunden');
+  const ublCreditNoteFile = ublFiles.find((f) => f.fileName === 'maindoc/UBL-CreditNote-2.1.xsd');
+  if (!ublCreditNoteFile) throw new Error('UBL-CreditNote-2.1.xsd nicht gefunden');
 
+  // Vorab geladene Module: relative und flache Pfade, damit Imports aus
+  // maindoc/ und common/ in beiden Schemata auflösen
   const ublPreload: SchemaSet['preload'] = [];
   for (const f of ublFiles) {
-    if (f === ublMainFile) continue;
+    if (f === ublInvoiceFile || f === ublCreditNoteFile) continue;
     ublPreload.push({
       fileName: f.fileName.startsWith('maindoc/') ? f.fileName.slice('maindoc/'.length) : f.fileName,
       contents: f.contents,
@@ -64,7 +73,14 @@ function loadSchemas(): Record<InvoiceFormat, SchemaSet> {
   if (!ciiMainFile) throw new Error('CrossIndustryInvoice_100pD16B.xsd nicht gefunden');
 
   cache = {
-    ubl: { main: { fileName: 'UBL-Invoice-2.1.xsd', contents: ublMainFile.contents }, preload: ublPreload },
+    'ubl-invoice': {
+      main: { fileName: 'UBL-Invoice-2.1.xsd', contents: ublInvoiceFile.contents },
+      preload: ublPreload,
+    },
+    'ubl-creditnote': {
+      main: { fileName: 'UBL-CreditNote-2.1.xsd', contents: ublCreditNoteFile.contents },
+      preload: ublPreload,
+    },
     cii: {
       main: { fileName: 'CrossIndustryInvoice_100pD16B.xsd', contents: ciiMainFile.contents },
       preload: ciiFiles
@@ -79,11 +95,20 @@ function loadSchemas(): Record<InvoiceFormat, SchemaSet> {
 /* XSD-Validierung (libxml2/WASM)                                      */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Ermittelt das passende Hauptschema: Bei „ubl" entscheidet das
+ * Wurzelelement, ob Invoice oder CreditNote geprüft wird.
+ */
+export function resolveXsdSchema(xml: string, format: InvoiceFormat): XsdSchema {
+  if (format !== 'ubl') return 'cii';
+  return /<(?:\w+:)?CreditNote[\s>]/.test(xml) ? 'ubl-creditnote' : 'ubl-invoice';
+}
+
 export async function validateAgainstXsd(
   xml: string,
   format: InvoiceFormat
 ): Promise<{ valid: boolean; issues: SchemaIssue[] }> {
-  const { main, preload } = loadSchemas()[format];
+  const { main, preload } = loadSchemas()[resolveXsdSchema(xml, format)];
   let result: XMLValidationResult;
   try {
     result = await validateXML({

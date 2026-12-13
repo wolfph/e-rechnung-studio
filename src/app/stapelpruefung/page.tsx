@@ -99,18 +99,27 @@ export default function BatchPage() {
     if (!results) return;
     const escape = (s: string) => `"${s.replaceAll('"', '""')}"`;
     const rows: string[] = [
-      ['Datei', 'Ergebnis', 'Format', 'Quelle', 'XSD', 'Schematron', 'Fehler/erste Verstöße']
+      ['Datei', 'Ergebnis', 'Format', 'Quelle', 'XSD', 'Schematron', 'Fehler', 'Warnungen']
         .map(escape)
         .join(';'),
     ];
     for (const r of results) {
       const meta = STATUS_META[r.status];
-      const issues = r.validation
+      const sev = (s?: 'error' | 'warning') => (s === 'warning' ? 'warning' : 'error');
+      const errs = r.validation
         ? [...r.validation.xsdIssues, ...r.validation.schematronIssues]
+            .filter((i) => sev(i.severity) === 'error')
             .slice(0, 5)
             .map((i) => i.message)
             .join(' | ')
         : (r.error ?? '');
+      const warns = r.validation
+        ? r.validation.schematronIssues
+            .filter((i) => i.severity === 'warning')
+            .slice(0, 5)
+            .map((i) => i.message)
+            .join(' | ')
+        : '';
       rows.push(
         [
           r.filename,
@@ -119,7 +128,8 @@ export default function BatchPage() {
           r.source === 'pdf' ? `PDF${r.pdfAttachment ? ` (${r.pdfAttachment})` : ''}` : 'XML',
           r.validation ? (r.validation.xsdValid ? 'OK' : 'Fehler') : '',
           r.validation ? (r.validation.schematronValid ? 'OK' : 'Fehler') : '',
-          issues,
+          errs,
+          warns,
         ]
           .map(escape)
           .join(';'),
@@ -283,8 +293,12 @@ export default function BatchPage() {
                 const meta = STATUS_META[r.status];
                 const key = `${r.filename}#${idx}`;
                 const open = expanded === key;
-                const issueCount = r.validation
-                  ? r.validation.xsdIssues.length + r.validation.schematronIssues.length
+                const errorCount = r.validation
+                  ? r.validation.xsdIssues.length +
+                    r.validation.schematronIssues.filter((i) => i.severity !== 'warning').length
+                  : 0;
+                const warnCount = r.validation
+                  ? r.validation.schematronIssues.filter((i) => i.severity === 'warning').length
                   : 0;
                 return (
                   <FragmentRow
@@ -292,7 +306,8 @@ export default function BatchPage() {
                     open={open}
                     item={r}
                     onToggle={() => setExpanded(open ? null : key)}
-                    hasDetails={issueCount > 0}
+                    hasDetails={errorCount > 0 || warnCount > 0}
+                    warnCount={warnCount}
                     meta={meta}
                   />
                 );
@@ -337,16 +352,24 @@ function FragmentRow({
   open,
   onToggle,
   hasDetails,
+  warnCount,
   meta,
 }: {
   item: BatchResultItem;
   open: boolean;
   onToggle: () => void;
   hasDetails: boolean;
+  warnCount: number;
   meta: (typeof STATUS_META)[BatchResultItem['status']];
 }) {
-  const issues = item.validation
-    ? [...item.validation.xsdIssues, ...item.validation.schematronIssues]
+  const errors = item.validation
+    ? [
+        ...item.validation.xsdIssues,
+        ...item.validation.schematronIssues.filter((i) => i.severity !== 'warning'),
+      ]
+    : [];
+  const warnings = item.validation
+    ? item.validation.schematronIssues.filter((i) => i.severity === 'warning')
     : [];
   return (
     <>
@@ -389,10 +412,15 @@ function FragmentRow({
             <span className={item.validation.schematronValid ? 'text-emerald-600' : 'text-red-600'}>
               {item.validation.schematronValid
                 ? 'OK'
-                : `${item.validation.schematronIssues.length} Verstöße`}
+                : `${item.validation.schematronIssues.filter((i) => i.severity !== 'warning').length} Verstöße`}
             </span>
           ) : (
             '—'
+          )}
+          {warnCount > 0 && (
+            <span className="ml-2 text-xs text-amber-600" title="Warnungen (Rechnung bleibt gültig)">
+              ⚠ {warnCount}
+            </span>
           )}
         </td>
         <td className="px-4 py-3 text-right">
@@ -411,21 +439,39 @@ function FragmentRow({
         <tr className={`border-b border-slate-100 ${meta.row}`}>
           <td colSpan={6} className="px-4 pb-4">
             {item.error && <p className="mb-2 text-sm font-medium text-amber-700">{item.error}</p>}
-            <ul className="max-h-64 space-y-1.5 overflow-y-auto rounded-lg bg-white p-3 text-xs text-red-700">
-              {item.validation?.xsdIssues.map((i, n) => (
-                <li key={`x${n}`} className="leading-snug">
-                  <span className="font-semibold">
-                    XSD{i.line ? ` (Zeile ${i.line})` : ''}:
-                  </span>{' '}
-                  {i.message}
-                </li>
-              ))}
-              {item.validation?.schematronIssues.map((i, n) => (
-                <li key={`s${n}`} className="leading-snug">
-                  {i.message}
-                </li>
-              ))}
-            </ul>
+            {errors.length > 0 && (
+              <ul className="max-h-64 space-y-1.5 overflow-y-auto rounded-lg bg-white p-3 text-xs text-red-700">
+                {item.validation?.xsdIssues.map((i, n) => (
+                  <li key={`x${n}`} className="leading-snug">
+                    <span className="font-semibold">
+                      XSD{i.line ? ` (Zeile ${i.line})` : ''}:
+                    </span>{' '}
+                    {i.message}
+                  </li>
+                ))}
+                {errors
+                  .filter((i) => !item.validation?.xsdIssues.includes(i))
+                  .map((i, n) => (
+                    <li key={`s${n}`} className="leading-snug">
+                      {i.message}
+                    </li>
+                  ))}
+              </ul>
+            )}
+            {warnings.length > 0 && (
+              <div className={errors.length > 0 ? 'mt-2' : ''}>
+                <p className="text-xs font-semibold uppercase tracking-wide text-amber-600">
+                  Warnungen ({warnings.length}) — Rechnung bleibt gültig
+                </p>
+                <ul className="mt-1 max-h-40 space-y-1.5 overflow-y-auto rounded-lg bg-white p-3 text-xs text-amber-700">
+                  {warnings.map((i, n) => (
+                    <li key={`w${n}`} className="leading-snug">
+                      {i.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </td>
         </tr>
       )}

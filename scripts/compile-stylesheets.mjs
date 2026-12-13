@@ -14,6 +14,9 @@ const targets = [
   ['vendor/xsl/xrechnung-html.xsl', 'vendor/sef/xrechnung-html.sef.json'],
   ['vendor/schematron/XRechnung-UBL-validation.xsl', 'vendor/sef/xrechnung-ubl-validation.sef.json'],
   ['vendor/schematron/XRechnung-CII-validation.xsl', 'vendor/sef/xrechnung-cii-validation.sef.json'],
+  // EN-16931-Kernregeln (Stufe 1), Quelle: ConnectingEurope/eInvoicing-EN16931
+  ['vendor/schematron/EN16931-UBL-validation.xslt', 'vendor/sef/en16931-ubl-validation.sef.json'],
+  ['vendor/schematron/EN16931-CII-validation.xslt', 'vendor/sef/en16931-cii-validation.sef.json'],
 ];
 
 for (const [xsl, out] of targets) {
