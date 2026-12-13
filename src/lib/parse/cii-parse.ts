@@ -132,7 +132,14 @@ function parseLineItem(line: Any): LineItem {
   return {
     lineId: str(line, 'AssociatedDocumentLineDocument', 'LineID'),
     name: str(product, 'Name') || 'Position',
-    description: str(product, 'Description') || undefined,
+    // BT-154: SpecifiedTradeProduct/Description; als Fallback die alte
+    // IncludedNote-Schreibweise (Positionsnotiz) älterer Dateien lesen
+    description:
+      str(product, 'Description') ||
+      asArray((line['AssociatedDocumentLineDocument'] as Any | undefined)?.['IncludedNote'])
+        .map((n) => (typeof n === 'object' && n !== null ? str(n as Any, 'Content') : String(n)))
+        .filter(Boolean)[0] ||
+      undefined,
     quantity: num(delivery, 'BilledQuantity'),
     unitCode: (str(delivery, 'BilledQuantity', '@_unitCode') || 'C62') as LineItem['unitCode'],
     unitPrice,

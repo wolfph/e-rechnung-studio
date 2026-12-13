@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { bodySizeLimit, rateLimit } from '@/lib/api-guard';
 import {
   extractInvoiceXmlFromPdf,
   PdfExtractError,
@@ -8,6 +9,10 @@ export const runtime = 'nodejs';
 
 /** POST { data: base64, filename? } oder Raw-Upload (Content-Type: application/pdf) */
 export async function POST(request: Request) {
+  const sizeError = bodySizeLimit(request, 26214400);
+  if (sizeError) return NextResponse.json({ error: sizeError }, { status: 413 });
+  const rateError = rateLimit(request, 'pdf-extract', 10, 60000);
+  if (rateError) return NextResponse.json({ error: rateError }, { status: 429 });
   try {
     let bytes: Uint8Array;
     const contentType = request.headers.get('content-type') ?? '';

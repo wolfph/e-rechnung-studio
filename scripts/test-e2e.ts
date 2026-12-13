@@ -202,6 +202,27 @@ async function main() {
   const decResCii = await check('Dezimalfälle (CII)', decCii, 'cii');
   if (!decResCii.xsd.valid || !decResCii.sch.valid) failed = true;
 
+  // Regression: DueDate-Mappings (BT-9)
+  if (!cnUbl.includes('<cbc:PaymentDueDate>2024-01-29</cbc:PaymentDueDate>')) {
+    console.log('BT-9: Fälligkeitsdatum fehlt in der UBL-Gutschrift (PaymentDueDate)!');
+    failed = true;
+  }
+  if (cnUbl.includes('<cbc:DueDate>')) {
+    console.log('BT-9: UBL-CreditNote darf kein DueDate-Element enthalten!');
+    failed = true;
+  }
+  const noTerms = invoiceSchema.parse({ ...sample, paymentTerms: undefined });
+  const noTermsCii = generateCii(noTerms);
+  if (!noTermsCii.includes('<ram:SpecifiedTradePaymentTerms>')) {
+    console.log('BT-9: CII ohne PaymentTerms verliert das Fälligkeitsdatum!');
+    failed = true;
+  }
+  // Regression: CII-Positionsbeschreibung (BT-154) in SpecifiedTradeProduct/Description
+  if (!/ram:Name>[^<]+<\/ram:Name>\s*<ram:Description>/.test(cii)) {
+    console.log('BT-154: CII-Positionsbeschreibung nicht in SpecifiedTradeProduct/Description!');
+    failed = true;
+  }
+
   // Steuernummer (BT-32) muss im XML landen
   if (!ubl.includes('>9143/108/12345<')) {
     console.log('BT-32: Steuernummer fehlt im UBL-XML!');

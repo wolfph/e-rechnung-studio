@@ -1,6 +1,66 @@
 import { z } from 'zod';
 
 /* ------------------------------------------------------------------ */
+/* ISO-Codelisten (komplett, aktiv, Stand 2024)                        */
+/* ------------------------------------------------------------------ */
+
+/** ISO 4217 (aktive Codes, ohne Fonds-/Metall-Codes wie XAU) */
+export const iso4217 = new Set(
+  ('AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD '
+    + 'CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL '
+    + 'GHS GIP GMD GNF GTQ GYD HKD HNL HRK HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW '
+    + 'KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN '
+    + 'NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SLL '
+    + 'SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI UYU UYW UZS VED VES '
+    + 'VND VUV WST XAF XCD XOF XPF XSU XTS YER ZAR ZMW ZWL').split(/\s+/)
+);
+
+/** ISO 3166-1 alpha-2 (offiziell zugewiesene Codes) */
+export const iso3166alpha2 = new Set(
+  ('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW '
+    + 'BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI '
+    + 'FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN '
+    + 'IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME '
+    + 'MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF '
+    + 'PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV '
+    + 'SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE '
+    + 'YT ZA ZM ZW').split(/\s+/)
+);
+
+/**
+ * IBAN nach ISO 13616: Struktur + Mod-97-Prüfsumme. Leerzeichen werden
+ * entfernt, Eingabe wird uppercased.
+ */
+export function normalizeIban(raw: string): string {
+  return raw.replace(/[\s-]+/g, '').toUpperCase();
+}
+
+export function isValidIban(raw: string): boolean {
+  const iban = normalizeIban(raw);
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban)) return false;
+  // Prüfziffer: die ersten vier Zeichen ans Ende, Buchstaben → Zahlen, mod 97 = 1
+  const reordered = iban.slice(4) + iban.slice(0, 4);
+  let remainder = 0;
+  for (const ch of reordered) {
+    const value = ch >= 'A' && ch <= 'Z' ? String(ch.charCodeAt(0) - 55) : ch;
+    for (const digit of value) {
+      remainder = (remainder * 10 + Number(digit)) % 97;
+    }
+  }
+  return remainder === 1;
+}
+
+/** Prüft ein ISO-Datum (YYYY-MM-DD) auf reale Gültigkeit (z. B. kein 2026-13-45). */
+export function isValidIsoDate(raw: string): boolean {
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const [, y, mo, d] = m.map(Number) as unknown as number[];
+  if (mo < 1 || mo > 12 || d < 1) return false;
+  const daysInMonth = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  return d <= daysInMonth;
+}
+
+/* ------------------------------------------------------------------ */
 /* Rechteinhaber-/Teilnehmerdaten                                      */
 /* ------------------------------------------------------------------ */
 
@@ -19,6 +79,8 @@ export const partySchema = z.object({
   countryCode: z
     .string()
     .length(2, 'ISO-Code, z. B. DE')
+    .transform((v) => v.toUpperCase())
+    .refine((v) => iso3166alpha2.has(v), 'Kein gültiger ISO-3166-Ländercode')
     .default('DE'),
   /** BT-31/BT-48 USt-IdNr. */
   vatId: z.string().min(1).optional(),
@@ -156,11 +218,18 @@ export const invoiceSchema = z
     /** BT-1 Rechnungsnummer */
     number: z.string().min(1, 'Pflichtfeld'),
     /** BT-2 Rechnungsdatum YYYY-MM-DD */
-    issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Datum im Format YYYY-MM-DD'),
+    issueDate: z
+      .string()
+      .refine(isValidIsoDate, 'Datum im Format YYYY-MM-DD (real gültig)'),
     /** BT-3 Rechungsart 380 Rechnung, 381 Gutschrift … */
     typeCode: z.enum(invoiceTypeCodes).default('380'),
     /** BT-5 Währung (ISO 4217) */
-    currency: z.string().length(3).default('EUR'),
+    currency: z
+      .string()
+      .length(3, 'ISO-4217-Code, z. B. EUR')
+      .transform((v) => v.toUpperCase())
+      .refine((v) => iso4217.has(v), 'Keine gültige ISO-4217-Währung')
+      .default('EUR'),
     /** BT-10 Leitweg-ID (XRechnung BR-DE-21, Pflicht) */
     buyerReference: z.string().min(1, 'Pflichtfeld (Leitweg-ID)'),
     /** BT-13 Bestellreferenz */
@@ -172,12 +241,12 @@ export const invoiceSchema = z
     /** BT-9 Fälligkeitsdatum */
     dueDate: z
       .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .refine((v) => !v || isValidIsoDate(v), 'Datum im Format YYYY-MM-DD (real gültig)')
       .optional(),
     /** BT-72 Liefer-/Leistungsdatum */
     deliveryDate: z
       .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .refine((v) => !v || isValidIsoDate(v), 'Datum im Format YYYY-MM-DD (real gültig)')
       .optional(),
     /** BT-80 Lieferland (Pflicht bei Kategorie K, BR-IC-12) */
     shipToCountryCode: z.string().length(2, 'ISO-Code, z. B. BE').optional(),
@@ -186,7 +255,10 @@ export const invoiceSchema = z
     /** BT-77 Lieferort (Pflicht, wenn die Lieferadresse übermittelt wird, BR-DE-10) */
     shipToCity: z.string().optional(),
     /** BT-84 IBAN des Zahlungsziels */
-    iban: z.string().optional(),
+    iban: z
+      .string()
+      .refine((v) => !v || isValidIban(v), 'Ungültige IBAN (Format oder Prüfziffer)')
+      .optional(),
     /** Ziel­format der XML */
     format: z.enum(['ubl-xrechnung', 'cii-zugferd']).default('ubl-xrechnung'),
     seller: partySchema,
@@ -263,7 +335,11 @@ export type Invoice = z.infer<typeof invoiceSchema>;
 /* ------------------------------------------------------------------ */
 
 export function round2(n: number): number {
-  return Math.round((n + Number.EPSILON) * 100) / 100;
+  // Kaufmännisch (weg von Null) mit Toleranz gegen Float-Fehler:
+  // 3 × 3.335 = 10.005 liegt als 1000.49999…¢ vor und muss zu 10.01 werden;
+  // −0.125 → −12.5¢ → −13¢ = −0.13.
+  const scaled = n * 100;
+  return Math.round(scaled + Math.sign(scaled) * 1e-6) / 100;
 }
 
 export interface Totals {

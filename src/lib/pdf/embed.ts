@@ -76,6 +76,22 @@ function buildZugferdXmp(opts: Required<ZugferdEmbedOptions>, now: Date): string
 }
 
 /**
+ * Leitet das fx:ConformanceLevel aus der Guideline-ID der eingebetteten
+ * CII-XML ab, damit XMP und Beilage zusammenpassen (ZUGFeRD 2.x):
+ * XRechnung-Guideline → XRECHNUNG, ZUGFeRD-EXTENDED → EXTENDED,
+ * ansonsten EN 16931.
+ */
+export function zugferdConformanceLevelFromXml(xml: string): string {
+  const m = xml.match(
+    /GuidelineSpecifiedDocumentContextParameter[\s\S]{0,300}?<(?:[\w.-]+:)?ID>([^<]+)</
+  );
+  const guideline = (m?.[1] ?? '').toLowerCase();
+  if (guideline.includes('xrechnung')) return 'XRECHNUNG';
+  if (guideline.includes('extended')) return 'EXTENDED';
+  return 'EN 16931';
+}
+
+/**
  * XML in ein PDF einbetten und ZUGFeRD-2.x-Struktur vervollständigen.
  *
  * @param pdfBytes  Basis-PDF (z. B. von renderInvoicePdf)

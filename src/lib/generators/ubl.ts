@@ -121,13 +121,18 @@ export function generateUbl(invoice: Invoice): string {
     w.close('cac:Delivery');
   }
 
-  if (invoice.iban) {
+  // Fälligkeitsdatum (BT-9): Rechnungen tragen es auf Dokumentebene;
+  // die UBL-CreditNote hat kein DueDate-Element → PaymentMeans/PaymentDueDate
+  if (invoice.iban || (isCreditNote && invoice.dueDate)) {
     w.open('cac:PaymentMeans');
     w.el('cbc:PaymentMeansCode', '30'); // 30 = Kreditüberweisung
-    w.open('cac:PayeeFinancialAccount');
-    w.el('cbc:ID', invoice.iban);
-    w.el('cbc:Name', invoice.seller.name);
-    w.close('cac:PayeeFinancialAccount');
+    if (isCreditNote && invoice.dueDate) w.el('cbc:PaymentDueDate', invoice.dueDate);
+    if (invoice.iban) {
+      w.open('cac:PayeeFinancialAccount');
+      w.el('cbc:ID', invoice.iban);
+      w.el('cbc:Name', invoice.seller.name);
+      w.close('cac:PayeeFinancialAccount');
+    }
     w.close('cac:PaymentMeans');
   }
 

@@ -64,15 +64,13 @@ export function generateCii(invoice: Invoice): string {
 
     w.open('ram:AssociatedDocumentLineDocument');
     w.el('ram:LineID', line.lineId || String(i + 1));
-    if (line.description) {
-      w.open('ram:IncludedNote');
-      w.el('ram:Content', line.description);
-      w.close('ram:IncludedNote');
-    }
     w.close('ram:AssociatedDocumentLineDocument');
 
     w.open('ram:SpecifiedTradeProduct');
     w.el('ram:Name', line.name);
+    // BT-154 Beschreibung gehört in SpecifiedTradeProduct/Description
+    // (IncludedNote wäre die Positionsnotiz BT-127)
+    if (line.description) w.el('ram:Description', line.description);
     w.close('ram:SpecifiedTradeProduct');
 
     w.open('ram:SpecifiedLineTradeAgreement');
@@ -229,7 +227,9 @@ export function generateCii(invoice: Invoice): string {
     w.close('ram:SpecifiedTradeSettlementPaymentMeans');
   }
   ciiTaxTotals(w, totals);
-  if (invoice.paymentTerms) {
+  // BT-20/BT-9: PaymentTerms auch ohne Freitext ausgeben, sobald ein
+  // Fälligkeitsdatum gesetzt ist (sonst geht BT-9 verloren)
+  if (invoice.paymentTerms || invoice.dueDate) {
     w.open('ram:SpecifiedTradePaymentTerms');
     w.el('ram:Description', invoice.paymentTerms);
     if (invoice.dueDate) {

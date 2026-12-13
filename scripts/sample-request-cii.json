@@ -43,7 +43,8 @@
       "allowance": {
         "amount": 100,
         "reason": "Treuerabatt"
-      }
+      },
+      "description": "Sprint 12 – Architektur-Review"
     },
     {
       "lineId": "2",

@@ -4,12 +4,17 @@ import { generateCii } from '@/lib/generators/cii';
 import { validateAgainstXsd } from '@/lib/validation/xsd';
 import { validateAgainstSchematron } from '@/lib/validation/schematron';
 import { renderInvoicePdf } from '@/lib/pdf/invoice-pdf';
-import { embedZugferd } from '@/lib/pdf/embed';
+import { embedZugferd, zugferdConformanceLevelFromXml } from '@/lib/pdf/embed';
+import { bodySizeLimit, rateLimit } from '@/lib/api-guard';
 
 export const runtime = 'nodejs';
 
 /** POST-Rechnungs-JSON → ZUGFeRD-PDF (Rechnung als sichtbares PDF + eingebettete CII-XML). */
 export async function POST(request: Request) {
+  const sizeError = bodySizeLimit(request, 1048576);
+  if (sizeError) return NextResponse.json({ error: sizeError }, { status: 413 });
+  const rateError = rateLimit(request, 'pdf', 10, 60000);
+  if (rateError) return NextResponse.json({ error: rateError }, { status: 429 });
   let body: unknown;
   try {
     body = await request.json();
@@ -51,7 +56,7 @@ export async function POST(request: Request) {
     const plain = await renderInvoicePdf(invoice);
     const pdf = await embedZugferd(plain, xml, {
       documentTitle: `${invoice.typeCode === '381' ? 'Gutschrift' : 'Rechnung'} ${invoice.number}`,
-      conformanceLevel: 'EN 16931',
+      conformanceLevel: zugferdConformanceLevelFromXml(xml),
       language: 'de-DE',
     });
 

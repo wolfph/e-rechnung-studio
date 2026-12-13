@@ -76,12 +76,27 @@ Formular ───▶ /api/pdf ─▶ CII-Generator ─┬─ renderInvoicePdf (
 npm run test:e2e        # Beispielrechnung → UBL+CII → XSD+Schematron → Viewer
 npm run test:negative   # Verstöße werden erkannt, offizielle Testinstanz im Viewer
 npm run test:ciiparse   # CII generieren → zurückparsen → alle Felder + Summen vergleichen
+npm run test:model      # Modell-Validierungen: kaufmännische Rundung, IBAN (Mod-97), Daten, ISO-4217/3166
 npm run test:zugferd    # ZUGFeRD-PDF erzeugen (CII + Rechnungsdruck) und per Extraktor zurücklesen
 npm run test:pdf <pfad> # XML-Beilage aus einem ZUGFeRD-PDF extrahieren, z. B. aus den
                         # Test-PDFs des Mustangproject (github.com/ZUGFeRD/mustangproject)
 ```
 
 Erwartet: `XSD OK | Schematron OK` für beide Formate.
+
+## Datenqualität & Schutz
+
+- **Eingabeprüfungen** (`src/lib/model.ts`): IBAN-Prüfziffer (Mod-97, Leerzeichen werden normalisiert),
+  echte Kalenderdaten (statt nur Format-Regex), ISO-4217-Währungen und ISO-3166-Ländercodes
+  (Eingaben werden auf Großschreibung normalisiert).
+- **Fälligkeitsdatum**: In UBL-Gutschriften (kein `DueDate`-Element) via
+  `cac:PaymentMeans/cbc:PaymentDueDate`, in CII via `SpecifiedTradePaymentTerms` — auch ohne
+  Zahlungsbedingungen-Freitext.
+- **Rundung**: Kaufmännisch (weg von Null) mit Float-Toleranz; Summen aus den gerundeten
+  Positionsbeträgen, Beträge mit 2, Mengen/Preise mit bis zu 4 Nachkommastellen.
+- **API-Schutz** (`src/lib/api-guard.ts`): Body-Größenlimits (1–25 MB je Route) und
+  In-Memory-Rate-Limits pro IP (z. B. 30 Req/Min für validate/view/invoice, 6/Min für die
+  Stapelprüfung); die Stapelprüfung begrenzt außerdem Dateianzahl (50) und -größe (20 MB).
 
 ## XRechnung-Version aktualisieren
 
@@ -104,7 +119,6 @@ Erwartet: `XSD OK | Schematron OK` für beide Formate.
 
 - Vollständige **PDF/A-3-Konformität** der erzeugten ZUGFeRD-PDFs (OutputIntent mit ICC-Profil, getaggte Inhalte) + veraPDF-Prüfung — die Anhangstruktur (AF/Names/AFRelationship/XMP) ist bereits standardkonform
 - PDF-Export der angezeigten Rechnung
-- Stapelprüfung mehrerer Dateien
 
 ## Lizenz & Drittinhalte
 

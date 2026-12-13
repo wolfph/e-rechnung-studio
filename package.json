@@ -12,7 +12,8 @@
     "test:negative": "tsx scripts/test-negative.ts",
     "test:pdf": "tsx scripts/test-extract.ts",
     "test:zugferd": "tsx scripts/test-zugferd.ts",
-    "test:ciiparse": "tsx scripts/test-cii-parse.ts"
+    "test:ciiparse": "tsx scripts/test-cii-parse.ts",
+    "test:model": "tsx scripts/test-model.ts"
   },
   "dependencies": {
     "fast-xml-parser": "^5.12.1",

@@ -4,6 +4,7 @@ import { validateAgainstXsd } from '@/lib/validation/xsd';
 import { validateAgainstSchematron } from '@/lib/validation/schematron';
 import { extractInvoiceXmlFromPdf, PdfExtractError } from '@/lib/pdf/extract';
 import type { BatchResultItem, BatchSummary, ValidationReport } from '@/lib/validation-types';
+import { bodySizeLimit, rateLimit } from '@/lib/api-guard';
 
 export const runtime = 'nodejs';
 
@@ -17,6 +18,8 @@ const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20 MB pro Datei
  * XSD und Schematron — eine fehlerhafte Datei bricht den Lauf nicht ab.
  */
 export async function POST(request: Request) {
+  const rateError = rateLimit(request, 'batch-validate', 6, 60000);
+  if (rateError) return NextResponse.json({ error: rateError }, { status: 429 });
   let form: FormData;
   try {
     form = await request.formData();

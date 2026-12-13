@@ -24,6 +24,7 @@ async function main() {
     ['buyer.name', back.buyer.name, invoice.buyer.name],
     ['lines.length', back.lines.length, invoice.lines.length],
     ['line[0].name', back.lines[0].name, invoice.lines[0].name],
+    ['line[0].description', back.lines[0].description, invoice.lines[0].description],
     ['line[0].quantity', back.lines[0].quantity, invoice.lines[0].quantity],
     ['line[0].unitPrice', back.lines[0].unitPrice, invoice.lines[0].unitPrice],
     ['line[0].vatRate', back.lines[0].vatRate, invoice.lines[0].vatRate],
